@@ -70,8 +70,14 @@ class SonioxSttService {
       );
       await _waitCompleted(transcriptionId, onProgress: onProgress);
       onProgress?.call(const SttFileProgress(SttFileStage.fetching));
-      final text = normalizeSttText(await _fetchTranscript(transcriptionId));
-      return SttResult(text: text, sourcePath: path, language: language);
+      final fetched = await _fetchTranscript(transcriptionId);
+      final text = normalizeSttText(fetched.text);
+      return SttResult(
+        text: text,
+        sourcePath: path,
+        language: language,
+        segments: fetched.segments,
+      );
     } finally {
       // Best-effort cleanup (Soniox quotas file storage).
       if (transcriptionId != null) {
@@ -183,7 +189,9 @@ class SonioxSttService {
     throw TimeoutException('Soniox transcription timeout');
   }
 
-  Future<String> _fetchTranscript(String transcriptionId) async {
+  Future<({String text, List<TranscriptSegment> segments})> _fetchTranscript(
+    String transcriptionId,
+  ) async {
     final res = await _client
         .get(
           Uri.parse('$_base/transcriptions/$transcriptionId/transcript'),
@@ -197,9 +205,13 @@ class SonioxSttService {
     final tokens = json['tokens'];
     if (tokens is List) {
       final rendered = renderSonioxTokens(tokens);
-      if (rendered.isNotEmpty) return rendered;
+      final segments = renderSonioxSegments(tokens);
+      if (rendered.isNotEmpty) return (text: rendered, segments: segments);
     }
-    return '${json['text'] ?? ''}'.trim();
+    return (
+      text: '${json['text'] ?? ''}'.trim(),
+      segments: const <TranscriptSegment>[],
+    );
   }
 
   Future<void> _delete(String url) async {

@@ -203,6 +203,7 @@ class MossSttService {
 
   SttResult parse(Map<String, dynamic> data) {
     final lines = <String>[];
+    final parsedSegments = <TranscriptSegment>[];
     String? currentSpeaker;
     final segments = data['segments'];
     if (segments is List) {
@@ -211,6 +212,19 @@ class MossSttService {
             (segment['text'] is String ? segment['text'] as String : '').trim();
         if (text.isEmpty) continue;
         final speaker = segment['speaker']?.toString().trim();
+        final startMs = (segment['start_ms'] as num?)?.round() ??
+            (((segment['start'] as num?) ?? 0) * 1000).round();
+        final endMs = (segment['end_ms'] as num?)?.round() ??
+            (((segment['end'] as num?) ?? (startMs / 1000)) * 1000).round();
+        parsedSegments.add(
+          TranscriptSegment(
+            id: 'moss_${parsedSegments.length}_$startMs',
+            startMs: startMs < 0 ? 0 : startMs,
+            endMs: endMs < startMs ? startMs : endMs,
+            text: text,
+            speakerId: speaker == null || speaker.isEmpty ? null : speaker,
+          ),
+        );
         if (speaker != null && speaker.isNotEmpty) {
           if (speaker == currentSpeaker && lines.isNotEmpty) {
             lines[lines.length - 1] += ' $text';
@@ -231,6 +245,7 @@ class MossSttService {
       text: text.trim(),
       durationSec: (data['duration'] as num?)?.toDouble(),
       language: data['language'] is String ? data['language'] as String : null,
+      segments: parsedSegments,
     );
   }
 

@@ -175,21 +175,26 @@ class XfyunSttService {
       }
       if (status == 4) {
         onProgress?.call(const SttFileProgress(SttFileStage.fetching));
+        final parsed = _parseOrderResult(result['orderResult']);
         return SttResult(
-          text: _parseOrderResult(result['orderResult']),
+          text: parsed.text,
           durationSec: duration == null ? null : duration.inMilliseconds / 1000,
           language: 'zh',
+          segments: parsed.segments,
         );
       }
     }
     throw const ChinaSttException(label, 'timeout');
   });
 
-  static String _parseOrderResult(Object? raw) {
+  static ({String text, List<TranscriptSegment> segments}) _parseOrderResult(
+    Object? raw,
+  ) {
     if (raw is! String || raw.isEmpty) {
       throw const ChinaSttException(label, 'empty');
     }
     final lines = <String>[];
+    final segments = <TranscriptSegment>[];
     String? currentSpeaker;
     final lattice = (jsonDecode(raw) as Map)['lattice'];
     if (lattice is List) {
@@ -208,22 +213,35 @@ class XfyunSttService {
         }
         final text = buffer.toString().trim();
         if (text.isEmpty) continue;
+        final bg = int.tryParse('${st['bg'] ?? ''}') ?? 0;
+        final ed = int.tryParse('${st['ed'] ?? ''}') ?? bg;
         final speaker = st['rl']?.toString();
-        if (speaker != null && speaker != '0') {
-          if (speaker == currentSpeaker && lines.isNotEmpty) {
+        final speakerId = (speaker != null && speaker != '0') ? speaker : null;
+        segments.add(
+          TranscriptSegment(
+            id: 'xf_${segments.length}_$bg',
+            startMs: bg < 0 ? 0 : bg,
+            endMs: ed < bg ? bg : ed,
+            text: text,
+            speakerId: speakerId,
+            language: 'zh',
+          ),
+        );
+        if (speakerId != null) {
+          if (speakerId == currentSpeaker && lines.isNotEmpty) {
             lines[lines.length - 1] += text;
           } else {
-            lines.add('说话人 $speaker：$text');
+            lines.add('说话人 $speakerId：$text');
           }
         } else {
           lines.add(text);
         }
-        currentSpeaker = speaker;
+        currentSpeaker = speakerId;
       }
     }
     final text = lines.join('\n').trim();
     if (text.isEmpty) throw const ChinaSttException(label, 'empty');
-    return text;
+    return (text: text, segments: segments);
   }
 
   void dispose() => _client.close();
@@ -311,11 +329,27 @@ class VolcSttService {
     final data = jsonDecode(utf8.decode(response.bodyBytes));
     final result = data is Map ? data['result'] : null;
     final lines = <String>[];
+    final segments = <TranscriptSegment>[];
     final utterances = result is Map ? result['utterances'] : null;
     if (utterances is List) {
       for (final u in utterances.whereType<Map>()) {
         final text = (u['text'] ?? '').toString().trim();
-        if (text.isNotEmpty) lines.add(text);
+        if (text.isNotEmpty) {
+          lines.add(text);
+          final startMs = (u['start_time'] as num?)?.round() ?? 0;
+          final endMs = (u['end_time'] as num?)?.round() ?? startMs;
+          final speaker = u['speaker']?.toString().trim();
+          segments.add(
+            TranscriptSegment(
+              id: 'volc_${segments.length}_$startMs',
+              startMs: startMs < 0 ? 0 : startMs,
+              endMs: endMs < startMs ? startMs : endMs,
+              text: text,
+              speakerId: speaker == null || speaker.isEmpty ? null : speaker,
+              language: 'zh',
+            ),
+          );
+        }
       }
     }
     final text = lines.isNotEmpty
@@ -329,6 +363,7 @@ class VolcSttService {
       text: text.trim(),
       durationSec: durationMs == null ? null : durationMs / 1000,
       language: 'zh',
+      segments: segments,
     );
   });
 

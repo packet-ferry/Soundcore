@@ -4,11 +4,14 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import '../ai/stt_types.dart';
 import 'recording.dart';
 
 typedef TranscriptStoreData = ({
   Map<String, String> byPath,
   Map<int, String> byFileId,
+  Map<String, List<TranscriptSegment>> segmentsByPath,
+  Map<int, List<TranscriptSegment>> segmentsByFileId,
   Map<String, Map<String, String>> aliasesByPath,
   Map<int, Map<String, String>> aliasesByFileId,
   Map<String, TranscriptMetadata> metadata,
@@ -37,6 +40,8 @@ class TranscriptStore {
   static TranscriptStoreData _emptyData() => (
     byPath: <String, String>{},
     byFileId: <int, String>{},
+    segmentsByPath: <String, List<TranscriptSegment>>{},
+    segmentsByFileId: <int, List<TranscriptSegment>>{},
     aliasesByPath: <String, Map<String, String>>{},
     aliasesByFileId: <int, Map<String, String>>{},
     metadata: <String, TranscriptMetadata>{},
@@ -82,6 +87,14 @@ class TranscriptStore {
       }
     }
 
+    final segmentsByPath = _decodeSegments<String>(
+      json['segmentsByPath'],
+      (key) => '$key',
+    );
+    final segmentsByFileId = _decodeSegments<int>(
+      json['segmentsByFileId'],
+      (key) => int.tryParse('$key'),
+    );
     final aliasesByPath = _decodeAliases<String>(
       json['aliasesByPath'],
       (key) => '$key',
@@ -93,11 +106,33 @@ class TranscriptStore {
     return (
       byPath: byPath,
       byFileId: byFileId,
+      segmentsByPath: segmentsByPath,
+      segmentsByFileId: segmentsByFileId,
       aliasesByPath: aliasesByPath,
       aliasesByFileId: aliasesByFileId,
       metadata: _decodeMetadata(json['metadata']),
       translations: _decodeTranslations(json['translations']),
     );
+  }
+
+  static Map<K, List<TranscriptSegment>> _decodeSegments<K>(
+    Object? json,
+    K? Function(Object? key) parseKey,
+  ) {
+    final decoded = <K, List<TranscriptSegment>>{};
+    if (json is! Map) return decoded;
+    for (final entry in json.entries) {
+      final key = parseKey(entry.key);
+      final rawList = entry.value;
+      if (key == null || rawList is! List) continue;
+      final segments = <TranscriptSegment>[];
+      for (final item in rawList) {
+        final seg = TranscriptSegment.fromJson(item);
+        if (seg != null) segments.add(seg);
+      }
+      if (segments.isNotEmpty) decoded[key] = segments;
+    }
+    return decoded;
   }
 
   static Map<String, TranscriptMetadata> _decodeMetadata(Object? value) {
@@ -148,6 +183,8 @@ class TranscriptStore {
   static Future<void> save({
     required Map<String, String> byPath,
     required Map<int, String> byFileId,
+    Map<String, List<TranscriptSegment>> segmentsByPath = const {},
+    Map<int, List<TranscriptSegment>> segmentsByFileId = const {},
     required Map<String, Map<String, String>> aliasesByPath,
     required Map<int, Map<String, String>> aliasesByFileId,
     Map<String, TranscriptMetadata> metadata = const {},
@@ -156,17 +193,34 @@ class TranscriptStore {
   }) {
     final paths = Map<String, String>.from(byPath);
     final ids = Map<int, String>.from(byFileId);
+    final pathSegments = _copySegments(segmentsByPath);
+    final idSegments = _copySegments(segmentsByFileId);
     final pathAliases = _copyAliases(aliasesByPath);
     final idAliases = _copyAliases(aliasesByFileId);
     final meta = Map<String, TranscriptMetadata>.from(metadata);
     final translated = Map<String, RecordingTranslation>.from(translations);
     final operation = _pendingSave.then(
-      (_) =>
-          _write(paths, ids, pathAliases, idAliases, meta, translated, strict),
+      (_) => _write(
+        paths,
+        ids,
+        pathSegments,
+        idSegments,
+        pathAliases,
+        idAliases,
+        meta,
+        translated,
+        strict,
+      ),
     );
     _pendingSave = operation.catchError((Object _) {});
     return operation;
   }
+
+  static Map<K, List<TranscriptSegment>> _copySegments<K>(
+    Map<K, List<TranscriptSegment>> source,
+  ) => source.map(
+    (key, segments) => MapEntry(key, List<TranscriptSegment>.from(segments)),
+  );
 
   static Map<K, Map<String, String>> _copyAliases<K>(
     Map<K, Map<String, String>> source,
@@ -178,14 +232,22 @@ class TranscriptStore {
   static Map<String, dynamic> encode({
     required Map<String, String> byPath,
     required Map<int, String> byFileId,
+    Map<String, List<TranscriptSegment>> segmentsByPath = const {},
+    Map<int, List<TranscriptSegment>> segmentsByFileId = const {},
     required Map<String, Map<String, String>> aliasesByPath,
     required Map<int, Map<String, String>> aliasesByFileId,
     Map<String, TranscriptMetadata> metadata = const {},
     Map<String, RecordingTranslation> translations = const {},
   }) => <String, dynamic>{
-    'version': 2,
+    'version': 3,
     'byPath': byPath,
     'byFileId': byFileId.map((id, text) => MapEntry('$id', text)),
+    'segmentsByPath': segmentsByPath.map(
+      (path, segs) => MapEntry(path, segs.map((s) => s.toJson()).toList()),
+    ),
+    'segmentsByFileId': segmentsByFileId.map(
+      (id, segs) => MapEntry('$id', segs.map((s) => s.toJson()).toList()),
+    ),
     'aliasesByPath': aliasesByPath,
     'aliasesByFileId': aliasesByFileId.map(
       (id, aliases) => MapEntry('$id', aliases),
@@ -199,6 +261,8 @@ class TranscriptStore {
   static Future<void> _write(
     Map<String, String> byPath,
     Map<int, String> byFileId,
+    Map<String, List<TranscriptSegment>> segmentsByPath,
+    Map<int, List<TranscriptSegment>> segmentsByFileId,
     Map<String, Map<String, String>> aliasesByPath,
     Map<int, Map<String, String>> aliasesByFileId,
     Map<String, TranscriptMetadata> metadata,
@@ -210,6 +274,8 @@ class TranscriptStore {
       final json = encode(
         byPath: byPath,
         byFileId: byFileId,
+        segmentsByPath: segmentsByPath,
+        segmentsByFileId: segmentsByFileId,
         aliasesByPath: aliasesByPath,
         aliasesByFileId: aliasesByFileId,
         metadata: metadata,

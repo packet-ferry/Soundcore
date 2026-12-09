@@ -206,6 +206,7 @@ class RecorderController extends ChangeNotifier {
         rememberTranscript(
           path,
           result.text,
+          segments: result.segments,
           provider: SttProvider.moss,
           sourceLanguage: result.language ?? 'auto',
         );
@@ -558,9 +559,21 @@ class RecorderController extends ChangeNotifier {
     final stored = path == null
         ? (id == null ? null : transcriptForFileId(id))
         : transcriptForPath(path);
+    final storedSegments = path == null
+        ? (id == null ? const <TranscriptSegment>[] : segmentsForFileId(id))
+        : segmentsForPath(path);
     final current = session != null && session.id == _currentSessionId;
     final readingLive = current && (session.active || session.finalizing);
     final text = readingLive ? session.text : (stored ?? session?.text ?? '');
+    final segments = readingLive
+        ? (session.segments.isNotEmpty
+              ? session.segments
+              : segmentsFromPlainText(text))
+        : (storedSegments.isNotEmpty
+              ? storedSegments
+              : (session?.segments.isNotEmpty == true
+                    ? session!.segments
+                    : segmentsFromPlainText(text)));
     final savedTranslation = _recordingTranslations[key];
     final translated = readingLive
         ? session.translation
@@ -582,6 +595,7 @@ class RecorderController extends ChangeNotifier {
       path: path,
       title: title,
       text: text,
+      segments: segments,
       translation: translated ?? (stored == null ? session?.translation : null),
       sourceLanguage:
           metadata?.sourceLanguage ?? session?.configuration.sourceLanguage,
@@ -660,6 +674,7 @@ class RecorderController extends ChangeNotifier {
                 ? transcriptPartial!
                 : transcript)
             .trim();
+    session.segments = liveSegments;
     session.error = transcriptError;
     final turns = translationTurns.where((turn) => turn.text.trim().isNotEmpty);
     if (turns.isNotEmpty) {
@@ -680,6 +695,7 @@ class RecorderController extends ChangeNotifier {
     rememberTranscript(
       destination,
       session.text,
+      segments: session.segments,
       provider: session.configuration.provider,
       sourceLanguage: session.configuration.sourceLanguage,
     );
@@ -914,6 +930,12 @@ class RecorderController extends ChangeNotifier {
     for (final entry in saved.byFileId.entries) {
       transcriptsByFileId.putIfAbsent(entry.key, () => entry.value);
     }
+    for (final entry in saved.segmentsByPath.entries) {
+      segmentsByPath.putIfAbsent(entry.key, () => entry.value);
+    }
+    for (final entry in saved.segmentsByFileId.entries) {
+      segmentsByFileId.putIfAbsent(entry.key, () => entry.value);
+    }
     for (final entry in saved.aliasesByPath.entries) {
       speakerAliasesByPath.putIfAbsent(
         entry.key,
@@ -943,6 +965,8 @@ class RecorderController extends ChangeNotifier {
     await TranscriptStore.save(
       byPath: transcriptsByPath,
       byFileId: transcriptsByFileId,
+      segmentsByPath: segmentsByPath,
+      segmentsByFileId: segmentsByFileId,
       aliasesByPath: speakerAliasesByPath,
       aliasesByFileId: speakerAliasesByFileId,
       metadata: _transcriptMetadata,
@@ -1046,6 +1070,7 @@ class RecorderController extends ChangeNotifier {
   void rememberTranscript(
     String path,
     String text, {
+    List<TranscriptSegment> segments = const [],
     SttProvider? provider,
     String? sourceLanguage,
   }) {
@@ -1071,7 +1096,39 @@ class RecorderController extends ChangeNotifier {
     // Also index by file id when known.
     final id = fileIdFromPath(path);
     if (id != null) transcriptsByFileId[id] = t;
+    if (segments.isNotEmpty) {
+      final copy = List<TranscriptSegment>.unmodifiable(segments);
+      segmentsByPath[path] = copy;
+      if (id != null) segmentsByFileId[id] = copy;
+    } else if (changed) {
+      segmentsByPath.remove(path);
+      if (id != null) segmentsByFileId.remove(id);
+    }
+    if (playingPath == path || (id != null && playingFileId == id)) {
+      _activePlaybackSegments = segmentsForPath(path);
+    }
     unawaited(_persistTranscripts());
+  }
+
+  List<TranscriptSegment> segmentsForPath(String path) {
+    final direct = segmentsByPath[path];
+    if (direct != null && direct.isNotEmpty) return direct;
+    final id = fileIdFromPath(path);
+    if (id != null) {
+      final byId = segmentsByFileId[id];
+      if (byId != null && byId.isNotEmpty) return byId;
+    }
+    final raw = _rawTranscriptForPath(path);
+    if (raw == null || raw.isEmpty) return const [];
+    return segmentsFromPlainText(raw);
+  }
+
+  List<TranscriptSegment> segmentsForFileId(int fileId) {
+    final byId = segmentsByFileId[fileId];
+    if (byId != null && byId.isNotEmpty) return byId;
+    final raw = transcriptsByFileId[fileId];
+    if (raw == null || raw.isEmpty) return const [];
+    return segmentsFromPlainText(raw);
   }
 
   String? transcriptForPath(String path) {
@@ -1426,6 +1483,9 @@ class RecorderController extends ChangeNotifier {
             transcriptPartial = '$base $incoming'.trim();
           }
         }
+        if (e.segments.isNotEmpty) {
+          liveSegments = e.segments;
+        }
         transcribing = true;
         _snapshotLiveText();
         notifyListeners();
@@ -1433,6 +1493,9 @@ class RecorderController extends ChangeNotifier {
         if (e.text.isNotEmpty) {
           transcript = normalizeSttText(e.text);
           transcriptPartial = null;
+        }
+        if (e.segments.isNotEmpty) {
+          liveSegments = e.segments;
         }
         transcribing = false;
         streamingSttActive = false;
@@ -1948,6 +2011,7 @@ class RecorderController extends ChangeNotifier {
         rememberTranscript(
           currentPath,
           result.text,
+          segments: result.segments,
           provider: config.provider,
           sourceLanguage: config.provider == SttProvider.apple
               ? config.sourceLanguage
@@ -2148,21 +2212,25 @@ class RecorderController extends ChangeNotifier {
         if (finalPass) {
           transcript = r.text;
           transcriptPartial = null;
+          if (r.segments.isNotEmpty) liveSegments = r.segments;
           rememberTranscript(
             path,
             r.text,
+            segments: r.segments,
             provider: SttProvider.soniox,
             sourceLanguage: _activeConfiguration.sourceLanguage,
           );
         } else {
           // Keep growing draft; prefer longer / newer full-file STT.
           transcriptPartial = r.text;
+          if (r.segments.isNotEmpty) liveSegments = r.segments;
           if (r.text.length >= transcript.length) {
             transcript = r.text;
           }
           rememberTranscript(
             path,
             r.text,
+            segments: r.segments,
             provider: SttProvider.soniox,
             sourceLanguage: _activeConfiguration.sourceLanguage,
           );
@@ -2199,6 +2267,7 @@ class RecorderController extends ChangeNotifier {
     _subs.add(
       _player.positionStream.listen((pos) {
         position = pos;
+        _maybeAdvancePrecisionPlayback(pos);
         final now = DateTime.now();
         if (now.difference(_lastPositionNotify) >=
             const Duration(milliseconds: 120)) {
@@ -2393,6 +2462,15 @@ class RecorderController extends ChangeNotifier {
   /// fileId → STT text (device list + local).
   final Map<int, String> transcriptsByFileId = {};
 
+  /// path → timestamped STT segments.
+  final Map<String, List<TranscriptSegment>> segmentsByPath = {};
+
+  /// fileId → timestamped STT segments.
+  final Map<int, List<TranscriptSegment>> segmentsByFileId = {};
+
+  /// Live streaming segments for the active recording session.
+  List<TranscriptSegment> liveSegments = const [];
+
   /// Local recording path → provider speaker id → custom display name.
   final Map<String, Map<String, String>> speakerAliasesByPath = {};
 
@@ -2411,6 +2489,15 @@ class RecorderController extends ChangeNotifier {
   Duration position = Duration.zero;
   Duration duration = Duration.zero;
   double playbackSpeed = 1.0;
+
+  /// Optional speaker filter during precision playback.
+  String? filterSpeakerId;
+
+  /// When true, skip silent gaps (> 1.5s) between transcript segments.
+  bool skipSilence = false;
+
+  List<TranscriptSegment> _activePlaybackSegments = const [];
+  DateTime _lastPrecisionSeekAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   /// Available playback rates for the speed dropdown.
   static const List<double> playbackSpeeds = [
@@ -4094,6 +4181,7 @@ class RecorderController extends ChangeNotifier {
       await _player.setSpeed(playbackSpeed);
       playingPath = path; // keep UI key on original export path
       playingFileId = logicalId;
+      _activePlaybackSegments = segmentsForPath(path);
       position = Duration.zero;
       duration = durationFromFile ?? _player.duration ?? Duration.zero;
       // Duration may arrive async on some platforms.
@@ -4164,6 +4252,123 @@ class RecorderController extends ChangeNotifier {
       errorMessage = '无法跳转，请重试';
       notifyListeners();
     }
+  }
+
+  /// Jump playback directly to [segment.startMs], loading the track if needed.
+  Future<void> seekToSegment(
+    TranscriptSegment segment, {
+    String? path,
+    int? fileId,
+  }) async {
+    final target = Duration(milliseconds: segment.startMs);
+    final isSameTrack =
+        playingPath != null &&
+        ((path != null && playingPath == path) ||
+            (fileId != null && playingFileId == fileId));
+    if (!isSameTrack) {
+      if (path == null) return;
+      await playExported(path, fileId: fileId);
+      if (playingPath != path && (fileId == null || playingFileId != fileId)) {
+        return;
+      }
+    } else if (!isPlaying) {
+      await _player.play();
+    }
+    _lastPrecisionSeekAt = DateTime.now();
+    await seekTo(target);
+  }
+
+  void setSpeakerFilter(
+    String? speakerId, {
+    List<TranscriptSegment>? segments,
+  }) {
+    filterSpeakerId =
+        speakerId != null && speakerId.trim().isNotEmpty ? speakerId.trim() : null;
+    if (segments != null) {
+      _activePlaybackSegments = segments;
+    }
+    notifyListeners();
+  }
+
+  void setSkipSilence(bool enabled, {List<TranscriptSegment>? segments}) {
+    skipSilence = enabled;
+    if (segments != null) {
+      _activePlaybackSegments = segments;
+    }
+    notifyListeners();
+  }
+
+  void _maybeAdvancePrecisionPlayback(Duration pos) {
+    if (!isPlaying) return;
+    if (filterSpeakerId == null && !skipSilence) return;
+    final now = DateTime.now();
+    if (now.difference(_lastPrecisionSeekAt) < const Duration(milliseconds: 280)) {
+      return;
+    }
+    final targetMs = precisionSeekTargetMs(
+      posMs: pos.inMilliseconds,
+      segments: _activePlaybackSegments,
+      filterSpeakerId: filterSpeakerId,
+      skipSilence: skipSilence,
+    );
+    if (targetMs == null) return;
+    _lastPrecisionSeekAt = now;
+    if (targetMs < 0) {
+      unawaited(_player.pause());
+      isPlaying = false;
+      _clearPlayingStatus();
+      notifyListeners();
+      return;
+    }
+    final target = Duration(milliseconds: targetMs);
+    unawaited(_player.seek(target));
+    position = target;
+  }
+
+  /// Returns a target seek position in ms if [posMs] falls outside the active
+  /// speaker's segments or inside a silent gap (> [minSilenceGapMs]) when [skipSilence] is on.
+  /// Returns `-1` if playback has passed the last matching speaker segment and should pause.
+  /// Returns `null` if no seek is needed.
+  @visibleForTesting
+  static int? precisionSeekTargetMs({
+    required int posMs,
+    required List<TranscriptSegment> segments,
+    String? filterSpeakerId,
+    bool skipSilence = false,
+    int minSilenceGapMs = 1500,
+  }) {
+    final timed = segments.where((s) => s.hasTiming).toList();
+    if (timed.isEmpty) return null;
+
+    if (filterSpeakerId != null && filterSpeakerId.isNotEmpty) {
+      final matching = timed
+          .where((s) => s.speakerId == filterSpeakerId)
+          .toList();
+      if (matching.isEmpty) return null;
+      for (final seg in matching) {
+        if (posMs < seg.startMs - 120) {
+          return seg.startMs;
+        }
+        if (posMs <= seg.endMs + 120) {
+          return null;
+        }
+      }
+      return -1;
+    }
+
+    if (skipSilence) {
+      for (var i = 0; i < timed.length - 1; i++) {
+        final curr = timed[i];
+        final next = timed[i + 1];
+        final gap = next.startMs - curr.endMs;
+        if (gap > minSilenceGapMs &&
+            posMs > curr.endMs + 250 &&
+            posMs < next.startMs - 200) {
+          return next.startMs;
+        }
+      }
+    }
+    return null;
   }
 
   Future<void> setPlaybackSpeed(double speed) async {
@@ -4528,6 +4733,7 @@ class _RecordingSession {
   int? fileId;
   String? path;
   String text = '';
+  List<TranscriptSegment> segments = const [];
   RecordingTranslation? translation;
   String? error;
   bool ended = false;

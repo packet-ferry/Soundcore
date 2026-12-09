@@ -196,4 +196,53 @@ void main() {
     expect(completed.single.text, 'Hello');
     expect(completed.single.isFinal, isTrue);
   });
+
+  test('renderSonioxSegments preserves speaker, language, and ms bounds', () {
+    final segments = renderSonioxSegments([
+      {
+        'text': '你好',
+        'speaker': 1,
+        'language': 'zh',
+        'start_ms': 1200,
+        'end_ms': 1800,
+      },
+      {
+        'text': '世界',
+        'speaker': 1,
+        'language': 'zh',
+        'start_ms': 1850,
+        'end_ms': 2400,
+      },
+      {'text': '<end>'},
+      {
+        'text': 'Hello',
+        'speaker': 2,
+        'language': 'en',
+        'start_ms': 4200,
+        'end_ms': 4900,
+      },
+    ]);
+
+    expect(segments, hasLength(2));
+    expect(segments[0].speakerId, '1');
+    expect(segments[0].language, 'zh');
+    expect(segments[0].startMs, 1200);
+    expect(segments[0].endMs, 2400);
+    expect(segments[0].text, '你好世界');
+    expect(segments[1].speakerId, '2');
+    expect(segments[1].language, 'en');
+    expect(segments[1].startMs, 4200);
+    expect(segments[1].endMs, 4900);
+    expect(segments[1].text, 'Hello');
+  });
+
+  test('segmentsFromPlainText parses legacy speaker-prefixed lines', () {
+    final segments = segmentsFromPlainText('说话人 1：第一句\n说话人 2：第二句');
+    expect(segments, hasLength(2));
+    expect(segments[0].speakerId, '1');
+    expect(segments[0].text, '第一句');
+    expect(segments[0].hasTiming, isFalse);
+    expect(segments[1].speakerId, '2');
+    expect(segments[1].text, '第二句');
+  });
 }

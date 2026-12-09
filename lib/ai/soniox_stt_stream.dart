@@ -186,6 +186,8 @@ class SonioxSttStreamSession implements SttStreamSession {
     final full = _renderTokens(_finalTokens, nonFinal);
     final finalOnly = _renderTokens(_finalTokens, const []);
     final allTokens = [..._finalTokens, ...nonFinal];
+    final segments = renderSonioxSegments(allTokens);
+    final finalSegments = renderSonioxSegments(_finalTokens);
     final translationTurns = renderSonioxTranslationTurns(allTokens);
     final finalTranslationTurns = renderSonioxTranslationTurns(_finalTokens);
     final pendingTranslationSource = findSonioxPendingTranslationSource(
@@ -208,6 +210,7 @@ class SonioxSttStreamSession implements SttStreamSession {
         durationSec: durationSec,
         translationTurns: finalTranslationTurns,
         pendingTranslationSource: finalPendingTranslationSource,
+        segments: finalSegments,
       );
       _emit(ev);
       final d = _doneWait;
@@ -228,6 +231,7 @@ class SonioxSttStreamSession implements SttStreamSession {
           durationSec: durationSec,
           translationTurns: translationTurns,
           pendingTranslationSource: pendingTranslationSource,
+          segments: segments,
         ),
       );
     }

@@ -89,6 +89,7 @@ class RecordingViewData {
     required this.reference,
     required this.title,
     required this.text,
+    this.segments = const [],
     this.path,
     this.translation,
     this.sourceLanguage,
@@ -108,6 +109,7 @@ class RecordingViewData {
   final String? path;
   final String title;
   final String text;
+  final List<TranscriptSegment> segments;
   final RecordingTranslation? translation;
   final String? sourceLanguage;
   final SttDisplayMode mode;

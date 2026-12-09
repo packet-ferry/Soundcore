@@ -1,6 +1,7 @@
 import 'package:anker_recorder/state/transcript_store.dart';
 import 'package:anker_recorder/state/recording.dart';
 import 'package:anker_recorder/ai/speech_provider.dart';
+import 'package:anker_recorder/ai/stt_types.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -72,4 +73,29 @@ void main() {
       expect(malformed.translations, isEmpty);
     },
   );
+
+  test('segmentsByPath and segmentsByFileId round-trip cleanly', () {
+    const segs = [
+      TranscriptSegment(
+        id: 's1',
+        startMs: 1000,
+        endMs: 2500,
+        text: '测试片段',
+        speakerId: '1',
+        language: 'zh',
+      ),
+    ];
+    final encoded = TranscriptStore.encode(
+      byPath: {'/tmp/a.wav': '说话人 1：测试片段'},
+      byFileId: {42: '说话人 1：测试片段'},
+      segmentsByPath: {'/tmp/a.wav': segs},
+      segmentsByFileId: {42: segs},
+      aliasesByPath: const {},
+      aliasesByFileId: const {},
+    );
+    final decoded = TranscriptStore.decode(encoded);
+    expect(decoded.segmentsByPath['/tmp/a.wav'], hasLength(1));
+    expect(decoded.segmentsByPath['/tmp/a.wav']!.first.startMs, 1000);
+    expect(decoded.segmentsByFileId[42]!.first.language, 'zh');
+  });
 }

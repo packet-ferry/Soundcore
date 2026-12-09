@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
@@ -28,6 +29,16 @@ class _RecordingDetailScreenState extends State<RecordingDetailScreen> {
   bool _showTranslation = false;
   bool _selectionInitialized = false;
   String? _selectedRecordingLanguage;
+  bool _searchVisible = false;
+  String _searchQuery = '';
+  int _searchMatchCursor = 0;
+  final TextEditingController _searchController = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   void _notice(String message) {
     if (!mounted) return;
@@ -313,9 +324,42 @@ class _RecordingDetailScreenState extends State<RecordingDetailScreen> {
         recording.error != null ||
         (source.isEmpty && translated.isEmpty) ||
         (recording.path == null && !recording.live && !recording.audioLocked);
-    final hasSpeakers =
-        recording.path != null &&
-        c.transcriptSpeakersForPath(recording.path!).isNotEmpty;
+    final speakers = recording.path != null
+        ? c.transcriptSpeakersForPath(recording.path!)
+        : const <TranscriptSpeaker>[];
+    final hasSpeakers = speakers.isNotEmpty;
+    final speakerAliases = {
+      for (final s in speakers) s.id: s.displayLabel,
+    };
+    final hasTimedSegments = recording.segments.any((s) => s.hasTiming);
+    final isPlayingThis =
+        c.playingPath != null &&
+        ((recording.path != null && c.playingPath == recording.path) ||
+            (recording.reference.fileId != null &&
+                c.playingFileId == recording.reference.fileId));
+    final visibleSegments = (!_showTranslation && recording.segments.isNotEmpty)
+        ? recording.segments
+              .where(
+                (s) =>
+                    c.filterSpeakerId == null ||
+                    s.speakerId == c.filterSpeakerId,
+              )
+              .toList()
+        : const <TranscriptSegment>[];
+    final normalizedQuery = _searchQuery.trim().toLowerCase();
+    final matchingSegmentIndices = normalizedQuery.isEmpty
+        ? const <int>[]
+        : [
+            for (var i = 0; i < visibleSegments.length; i++)
+              if (visibleSegments[i].text.toLowerCase().contains(
+                normalizedQuery,
+              ))
+                i,
+          ];
+    final focusedSegmentIndex = matchingSegmentIndices.isEmpty
+        ? null
+        : matchingSegmentIndices[_searchMatchCursor %
+              matchingSegmentIndices.length];
 
     return Scaffold(
       key: ValueKey('recording-detail-${widget.reference.key}'),
@@ -455,6 +499,27 @@ class _RecordingDetailScreenState extends State<RecordingDetailScreen> {
                           label: const Text('翻译'),
                         ),
                     ],
+                    if (!recording.live &&
+                        !_showTranslation &&
+                        recording.segments.isNotEmpty)
+                      IconButton(
+                        tooltip: '搜索关键词',
+                        onPressed: () {
+                          setState(() {
+                            _searchVisible = !_searchVisible;
+                            if (!_searchVisible) {
+                              _searchQuery = '';
+                              _searchMatchCursor = 0;
+                              _searchController.clear();
+                            }
+                          });
+                        },
+                        icon: Icon(
+                          _searchVisible
+                              ? Icons.search_off_rounded
+                              : Icons.search_rounded,
+                        ),
+                      ),
                     IconButton(
                       tooltip: _showTranslation && hasTranslation
                           ? '复制译文'
@@ -478,6 +543,156 @@ class _RecordingDetailScreenState extends State<RecordingDetailScreen> {
               ),
             ),
           ),
+          if (_searchVisible && !_showTranslation && recording.segments.isNotEmpty)
+            Align(
+              alignment: Alignment.center,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 760),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _searchController,
+                          autofocus: true,
+                          decoration: InputDecoration(
+                            hintText: '搜索本篇关键词…',
+                            isDense: true,
+                            prefixIcon: const Icon(
+                              Icons.search_rounded,
+                              size: 18,
+                            ),
+                            suffixText: normalizedQuery.isEmpty
+                                ? null
+                                : '${matchingSegmentIndices.isEmpty ? 0 : (_searchMatchCursor % matchingSegmentIndices.length) + 1}/${matchingSegmentIndices.length}',
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                          ),
+                          onChanged: (value) => setState(() {
+                            _searchQuery = value;
+                            _searchMatchCursor = 0;
+                          }),
+                        ),
+                      ),
+                      if (matchingSegmentIndices.isNotEmpty) ...[
+                        IconButton(
+                          tooltip: '上一处',
+                          onPressed: () {
+                            setState(() {
+                              _searchMatchCursor =
+                                  (_searchMatchCursor - 1) %
+                                  matchingSegmentIndices.length;
+                            });
+                            final idx =
+                                matchingSegmentIndices[_searchMatchCursor];
+                            final seg = visibleSegments[idx];
+                            if (seg.hasTiming && fileReady) {
+                              unawaited(
+                                c.seekToSegment(
+                                  seg,
+                                  path: recording.path,
+                                  fileId: recording.reference.fileId,
+                                ),
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.keyboard_arrow_up_rounded),
+                        ),
+                        IconButton(
+                          tooltip: '下一处',
+                          onPressed: () {
+                            setState(() {
+                              _searchMatchCursor =
+                                  (_searchMatchCursor + 1) %
+                                  matchingSegmentIndices.length;
+                            });
+                            final idx =
+                                matchingSegmentIndices[_searchMatchCursor];
+                            final seg = visibleSegments[idx];
+                            if (seg.hasTiming && fileReady) {
+                              unawaited(
+                                c.seekToSegment(
+                                  seg,
+                                  path: recording.path,
+                                  fileId: recording.reference.fileId,
+                                ),
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          if (!recording.live &&
+              !_showTranslation &&
+              hasTimedSegments &&
+              recording.segments.isNotEmpty)
+            Align(
+              alignment: Alignment.center,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 760),
+                child: SizedBox(
+                  height: 44,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    children: [
+                      if (hasSpeakers) ...[
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ChoiceChip(
+                            label: const Text('全部发言人'),
+                            selected: c.filterSpeakerId == null,
+                            onSelected: (_) => c.setSpeakerFilter(
+                              null,
+                              segments: recording.segments,
+                            ),
+                          ),
+                        ),
+                        for (final speaker in speakers)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: ChoiceChip(
+                              label: Text(speaker.displayLabel),
+                              selected: c.filterSpeakerId == speaker.id,
+                              onSelected: (selected) => c.setSpeakerFilter(
+                                selected ? speaker.id : null,
+                                segments: recording.segments,
+                              ),
+                            ),
+                          ),
+                      ],
+                      if (hasTimedSegments)
+                        FilterChip(
+                          avatar: Icon(
+                            Icons.fast_forward_rounded,
+                            size: 16,
+                            color: c.skipSilence
+                                ? AppColors.accent
+                                : AppColors.textMuted,
+                          ),
+                          label: const Text('跳过空白'),
+                          selected: c.skipSilence,
+                          onSelected: (value) => c.setSkipSilence(
+                            value,
+                            segments: recording.segments,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           Expanded(
             child: IndexedStack(
               index: _showTranslation && hasTranslation ? 1 : 0,
@@ -488,6 +703,27 @@ class _RecordingDetailScreenState extends State<RecordingDetailScreen> {
                       translation ? 'translation-reader' : 'source-reader',
                     ),
                     text: translation ? translated : source,
+                    segments: translation ? const [] : visibleSegments,
+                    speakerAliases: translation
+                        ? const {}
+                        : speakerAliases,
+                    activePositionMs:
+                        !translation && isPlayingThis
+                        ? c.position.inMilliseconds
+                        : null,
+                    searchQuery: translation ? '' : normalizedQuery,
+                    focusedSegmentIndex: translation
+                        ? null
+                        : focusedSegmentIndex,
+                    onTapSegment: !translation && fileReady
+                        ? (seg) => unawaited(
+                            c.seekToSegment(
+                              seg,
+                              path: recording.path,
+                              fileId: recording.reference.fileId,
+                            ),
+                          )
+                        : null,
                     live: recording.live,
                     visible:
                         translation == (_showTranslation && hasTranslation),
@@ -586,11 +822,23 @@ class RecordingTextReader extends StatefulWidget {
     required this.live,
     this.visible = true,
     this.header,
+    this.segments = const [],
+    this.speakerAliases = const {},
+    this.activePositionMs,
+    this.searchQuery = '',
+    this.focusedSegmentIndex,
+    this.onTapSegment,
   });
   final String text;
   final bool live;
   final bool visible;
   final Widget? header;
+  final List<TranscriptSegment> segments;
+  final Map<String, String> speakerAliases;
+  final int? activePositionMs;
+  final String searchQuery;
+  final int? focusedSegmentIndex;
+  final ValueChanged<TranscriptSegment>? onTapSegment;
 
   @override
   State<RecordingTextReader> createState() => _RecordingTextReaderState();
@@ -656,6 +904,18 @@ class _RecordingTextReaderState extends State<RecordingTextReader> {
     });
   }
 
+  String? _speakerLabel(String? speakerId) {
+    if (speakerId == null || speakerId.isEmpty) return null;
+    final alias = widget.speakerAliases[speakerId]?.trim();
+    return alias != null && alias.isNotEmpty ? alias : '说话人 $speakerId';
+  }
+
+  bool _isSegmentActive(TranscriptSegment segment) {
+    final pos = widget.activePositionMs;
+    if (pos == null || !segment.hasTiming) return false;
+    return pos >= segment.startMs && pos <= segment.endMs + 200;
+  }
+
   @override
   void dispose() {
     _scroll.dispose();
@@ -664,6 +924,15 @@ class _RecordingTextReaderState extends State<RecordingTextReader> {
 
   @override
   Widget build(BuildContext context) {
+    final useSegments =
+        !widget.live &&
+        widget.segments.isNotEmpty &&
+        (widget.segments.any((s) => s.hasTiming) ||
+            widget.searchQuery.isNotEmpty);
+    final itemCount =
+        (useSegments ? widget.segments.length : _paragraphs.length) +
+        (widget.header == null ? 0 : 1);
+
     return Stack(
       children: [
         NotificationListener<UserScrollNotification>(
@@ -686,39 +955,63 @@ class _RecordingTextReaderState extends State<RecordingTextReader> {
                 key: ValueKey('recording-text-scroll-${widget.key}'),
                 controller: _scroll,
                 padding: EdgeInsets.fromLTRB(20, 12, 20, widget.live ? 80 : 20),
-                itemCount: _paragraphs.length + (widget.header == null ? 0 : 1),
-                itemBuilder: (context, index) => Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 720),
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: Padding(
-                        padding: EdgeInsets.only(
-                          bottom:
-                              (widget.header != null && index == 0) ||
-                                  index ==
-                                      _paragraphs.length +
-                                          (widget.header == null ? 0 : 1) -
-                                          1
-                              ? 0
-                              : 16,
+                itemCount: itemCount,
+                itemBuilder: (context, index) {
+                  if (widget.header != null && index == 0) {
+                    return Align(
+                      alignment: Alignment.topCenter,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 720),
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: widget.header!,
                         ),
-                        child: widget.header != null && index == 0
-                            ? widget.header!
-                            : Text(
-                                _paragraphs[index -
-                                    (widget.header == null ? 0 : 1)],
-                                style: const TextStyle(
-                                  fontSize: 18,
-                                  height: 1.65,
-                                  color: AppColors.textPrimary,
+                      ),
+                    );
+                  }
+                  final bodyIndex = index - (widget.header == null ? 0 : 1);
+                  final isLast = index == itemCount - 1;
+                  return Align(
+                    alignment: Alignment.topCenter,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 720),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: Padding(
+                          padding: EdgeInsets.only(bottom: isLast ? 0 : 14),
+                          child: useSegments
+                              ? _SegmentTurnCard(
+                                  segment: widget.segments[bodyIndex],
+                                  speakerLabel: _speakerLabel(
+                                    widget.segments[bodyIndex].speakerId,
+                                  ),
+                                  active: _isSegmentActive(
+                                    widget.segments[bodyIndex],
+                                  ),
+                                  focused:
+                                      widget.focusedSegmentIndex == bodyIndex,
+                                  searchQuery: widget.searchQuery,
+                                  onTap:
+                                      widget.onTapSegment != null &&
+                                          widget.segments[bodyIndex].hasTiming
+                                      ? () => widget.onTapSegment!(
+                                          widget.segments[bodyIndex],
+                                        )
+                                      : null,
+                                )
+                              : Text(
+                                  _paragraphs[bodyIndex],
+                                  style: const TextStyle(
+                                    fontSize: 18,
+                                    height: 1.65,
+                                    color: AppColors.textPrimary,
+                                  ),
                                 ),
-                              ),
+                        ),
                       ),
                     ),
-                  ),
-                ),
+                  );
+                },
               ),
             ),
           ),
@@ -738,6 +1031,156 @@ class _RecordingTextReaderState extends State<RecordingTextReader> {
             ),
           ),
       ],
+    );
+  }
+}
+
+class _SegmentTurnCard extends StatelessWidget {
+  const _SegmentTurnCard({
+    required this.segment,
+    this.speakerLabel,
+    this.active = false,
+    this.focused = false,
+    this.searchQuery = '',
+    this.onTap,
+  });
+
+  final TranscriptSegment segment;
+  final String? speakerLabel;
+  final bool active;
+  final bool focused;
+  final String searchQuery;
+  final VoidCallback? onTap;
+
+  static String _fmtMs(int ms) {
+    final total = (ms / 1000).floor();
+    final h = total ~/ 3600;
+    final m = ((total % 3600) ~/ 60).toString().padLeft(2, '0');
+    final s = (total % 60).toString().padLeft(2, '0');
+    return h > 0 ? '$h:$m:$s' : '$m:$s';
+  }
+
+  TextSpan _buildHighlightedText(String text, String query) {
+    const baseStyle = TextStyle(
+      fontSize: 17,
+      height: 1.65,
+      color: AppColors.textPrimary,
+    );
+    if (query.isEmpty) return TextSpan(text: text, style: baseStyle);
+    final lower = text.toLowerCase();
+    final spans = <TextSpan>[];
+    var start = 0;
+    while (true) {
+      final index = lower.indexOf(query, start);
+      if (index < 0) {
+        spans.add(TextSpan(text: text.substring(start), style: baseStyle));
+        break;
+      }
+      if (index > start) {
+        spans.add(
+          TextSpan(text: text.substring(start, index), style: baseStyle),
+        );
+      }
+      spans.add(
+        TextSpan(
+          text: text.substring(index, index + query.length),
+          style: baseStyle.copyWith(
+            backgroundColor: AppColors.amber.withValues(alpha: 0.35),
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      );
+      start = index + query.length;
+    }
+    return TextSpan(children: spans);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final borderColor = active
+        ? AppColors.accent
+        : focused
+        ? AppColors.amber
+        : Colors.transparent;
+    final bgColor = active
+        ? AppColors.accent.withValues(alpha: 0.08)
+        : focused
+        ? AppColors.amber.withValues(alpha: 0.08)
+        : Colors.transparent;
+
+    return Material(
+      color: bgColor,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border(
+              left: BorderSide(color: borderColor, width: active || focused ? 3 : 0),
+            ),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (speakerLabel != null || segment.hasTiming)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (speakerLabel != null)
+                        Text(
+                          speakerLabel!,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: active
+                                ? AppColors.accent
+                                : AppColors.textSecondary,
+                          ),
+                        ),
+                      if (segment.hasTiming)
+                        Text(
+                          _fmtMs(segment.startMs),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.textMuted,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      if (segment.language != null &&
+                          segment.language!.isNotEmpty)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.bgElevated,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            segment.language!.toUpperCase(),
+                            style: const TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textMuted,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              Text.rich(_buildHighlightedText(segment.text, searchQuery)),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1219,6 +1662,7 @@ class _NameDialog extends StatefulWidget {
 class _NameDialogState extends State<_NameDialog> {
   late final _input = TextEditingController(text: widget.initialName);
   String? _error;
+
   @override
   void dispose() {
     _input.dispose();
