@@ -1,0 +1,169 @@
+import 'dart:convert';
+
+import 'package:anker_recorder/ai/llm_client.dart';
+import 'package:anker_recorder/ai/meeting_ai_service.dart';
+import 'package:anker_recorder/ai/meeting_summary.dart';
+import 'package:anker_recorder/ai/stt_types.dart';
+import 'package:anker_recorder/state/app_settings_store.dart';
+import 'package:anker_recorder/state/meeting_summary_store.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+void main() {
+  test('MeetingSummary.parseLlmResponse strips markdown fences and parses fields', () {
+    const raw = '''```json
+{
+  "conclusions": ["Q4预算锁定120万", "海外推广占比40%"],
+  "topics": [
+    {"title": "预算分配", "startMs": 12000, "endMs": 65000, "summary": "对齐研发与推广预算"}
+  ],
+  "actionItems": [
+    {"id": "todo_1", "task": "输出预算拆解表", "owner": "李敏", "due": "周五", "done": false}
+  ]
+}
+```''';
+
+    final summary = MeetingSummary.parseLlmResponse(
+      raw,
+      model: 'gemini-2.5-flash',
+      sourceRevision: 2,
+    );
+    expect(summary, isNotNull);
+    expect(summary!.conclusions, hasLength(2));
+    expect(summary.topics.single.startMs, 12000);
+    expect(summary.actionItems.single.owner, '李敏');
+    expect(summary.model, 'gemini-2.5-flash');
+    expect(summary.sourceRevision, 2);
+  });
+
+  test('MeetingSummaryStore encodes and decodes summaries', () {
+    final original = {
+      'file:123': const MeetingSummary(
+        conclusions: ['结论一'],
+        topics: [
+          MeetingTopic(
+            title: '开场',
+            startMs: 0,
+            endMs: 30000,
+            summary: '背景介绍',
+          ),
+        ],
+        actionItems: [
+          MeetingActionItem(
+            id: 'a1',
+            task: '发送纪要',
+            owner: '张伟',
+            done: true,
+          ),
+        ],
+        generatedAtMs: 1700000000000,
+        model: 'gemini-2.5-flash',
+      ),
+    };
+    final decoded = MeetingSummaryStore.decode(
+      MeetingSummaryStore.encode(original),
+    );
+    expect(decoded.keys, contains('file:123'));
+    expect(decoded['file:123']!.actionItems.single.done, isTrue);
+    expect(decoded['file:123']!.topics.single.endMs, 30000);
+  });
+
+  test('LlmClient calls Gemini generateContent with x-goog-api-key', () async {
+    late Uri capturedUri;
+    late Map<String, String> capturedHeaders;
+    late Map<String, dynamic> capturedBody;
+
+    final client = MockClient((req) async {
+      capturedUri = req.url;
+      capturedHeaders = req.headers;
+      capturedBody = jsonDecode(req.body) as Map<String, dynamic>;
+      return http.Response(
+        jsonEncode({
+          'candidates': [
+            {
+              'content': {
+                'parts': [
+                  {'text': '{"conclusions":["ok"],"topics":[],"actionItems":[]}'},
+                ],
+              },
+            },
+          ],
+        }),
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+
+    final llm = LlmClient(client: client)..apiKeyOverride = 'test-gemini-key';
+    final text = await llm.generateText(
+      systemPrompt: 'sys',
+      userPrompt: 'usr',
+      jsonMode: true,
+    );
+
+    expect(capturedUri.toString(), contains('gemini-2.5-flash:generateContent'));
+    expect(capturedHeaders['x-goog-api-key'], 'test-gemini-key');
+    expect(
+      (capturedBody['generationConfig'] as Map)['responseMimeType'],
+      'application/json',
+    );
+    expect(text, contains('"conclusions"'));
+  });
+
+  test('MeetingAiService retrieves relevant Chinese & English chunks across notes', () {
+    const docs = [
+      NoteSearchDocument(
+        recordingKey: 'file:1',
+        title: 'Q4预算评审会',
+        segments: [
+          TranscriptSegment(
+            id: 's1',
+            startMs: 45000,
+            endMs: 52000,
+            text: '财务建议总预算控制在120万以内',
+            speakerId: '2',
+          ),
+        ],
+        speakerAliases: {'2': '李敏'},
+      ),
+      NoteSearchDocument(
+        recordingKey: 'file:2',
+        title: '产品设计周会',
+        segments: [
+          TranscriptSegment(
+            id: 's2',
+            startMs: 10000,
+            endMs: 18000,
+            text: '下周完成蓝牙配对页面重构',
+            speakerId: '1',
+          ),
+        ],
+      ),
+    ];
+
+    final chunks = MeetingAiService.retrieveRelevantChunks(
+      question: '李敏对预算提了什么意见',
+      documents: docs,
+      topK: 3,
+    );
+    expect(chunks, isNotEmpty);
+    expect(chunks.first.recordingKey, 'file:1');
+    expect(chunks.first.startMs, 45000);
+    expect(chunks.first.text, contains('李敏'));
+  });
+
+  test('AppSettings persists Gemini LLM configuration', () {
+    const settings = AppSettings(
+      llmProvider: LlmProviderKind.gemini,
+      llmApiKey: 'AIzaTest',
+      llmModel: 'gemini-2.5-pro',
+      autoGenerateSummary: false,
+    );
+    final decoded = AppSettings.fromJson(settings.toJson());
+    expect(decoded.llmProvider, LlmProviderKind.gemini);
+    expect(decoded.llmApiKey, 'AIzaTest');
+    expect(decoded.llmModel, 'gemini-2.5-pro');
+    expect(decoded.autoGenerateSummary, isFalse);
+  });
+}

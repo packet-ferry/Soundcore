@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../ai/llm_client.dart';
 import '../ai/stt_types.dart';
 import '../ai/speech_provider.dart';
 
@@ -72,12 +73,22 @@ class AppSettings {
     this.translationTargetLanguage = 'zh',
     this.ownerLanguage = 'zh',
     this.guestLanguage = 'en',
+    this.llmProvider = LlmProviderKind.gemini,
+    this.llmApiKey,
+    this.llmBaseUrl,
+    this.llmModel,
+    this.autoGenerateSummary = true,
   });
 
   final String? sonioxApiKey;
   final String? mossApiKey;
   final String? xfyunCredential;
   final String? volcCredential;
+  final LlmProviderKind llmProvider;
+  final String? llmApiKey;
+  final String? llmBaseUrl;
+  final String? llmModel;
+  final bool autoGenerateSummary;
 
   /// Null means an existing install has not selected a provider yet.
   final SttProvider? speechProvider;
@@ -140,6 +151,11 @@ class AppSettings {
     'translationTargetLanguage': translationTargetLanguage,
     'ownerLanguage': ownerLanguage,
     'guestLanguage': guestLanguage,
+    'llmProvider': llmProvider.name,
+    if (llmApiKey != null && llmApiKey!.isNotEmpty) 'llmApiKey': llmApiKey,
+    if (llmBaseUrl != null && llmBaseUrl!.isNotEmpty) 'llmBaseUrl': llmBaseUrl,
+    if (llmModel != null && llmModel!.isNotEmpty) 'llmModel': llmModel,
+    'autoGenerateSummary': autoGenerateSummary,
   };
 
   factory AppSettings.fromJson(Map<String, dynamic> map) {
@@ -170,6 +186,11 @@ class AppSettings {
       translationTargetLanguage: _str(map['translationTargetLanguage']) ?? 'zh',
       ownerLanguage: ownerLanguage,
       guestLanguage: guestLanguage,
+      llmProvider: LlmProviderKind.parse(map['llmProvider']),
+      llmApiKey: _str(map['llmApiKey']),
+      llmBaseUrl: _str(map['llmBaseUrl']),
+      llmModel: _str(map['llmModel']),
+      autoGenerateSummary: map['autoGenerateSummary'] != false,
     );
   }
 

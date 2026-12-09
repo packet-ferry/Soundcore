@@ -15,6 +15,9 @@ import '../ai/soniox_stt_stream.dart';
 import '../ai/soniox_languages.dart';
 import '../ai/stt_types.dart';
 import '../ai/apple_speech.dart';
+import '../ai/llm_client.dart';
+import '../ai/meeting_ai_service.dart';
+import '../ai/meeting_summary.dart';
 import '../ai/speech_provider.dart';
 import '../audio/audio_duration.dart';
 import '../audio/ogg_opus.dart';
@@ -32,6 +35,7 @@ import '../wifi/wifi_export_service.dart';
 import 'app_settings_store.dart';
 import 'device_store.dart';
 import 'export_catalog.dart';
+import 'meeting_summary_store.dart';
 import 'transcript_store.dart';
 import 'recording.dart';
 import 'moss_jobs.dart';
@@ -58,6 +62,7 @@ class RecorderController extends ChangeNotifier {
     SonioxSttService? sonioxSpeech,
     MossSttService? mossSpeech,
     MossJobStore? mossJobStore,
+    MeetingAiService? aiService,
     this.recordingShortcutScanTimeout = const Duration(seconds: 30),
   }) : _ble = ble ?? BleService(),
        _appleSpeech = appleSpeech ?? AppleSpeechService(),
@@ -65,6 +70,7 @@ class RecorderController extends ChangeNotifier {
        _mossStt = mossSpeech ?? MossSttService(),
        _xfyunStt = XfyunSttService(),
        _volcStt = VolcSttService(),
+       _aiService = aiService ?? MeetingAiService(),
        _persistedDeviceLoader = persistedDeviceLoader ?? DeviceStore.load {
     _subs.add(
       _ble.scanResults.listen((list) {
@@ -299,6 +305,11 @@ class RecorderController extends ChangeNotifier {
     _mossStt.apiKeyOverride = s.mossApiKey;
     _xfyunStt.credentialOverride = s.xfyunCredential;
     _volcStt.credentialOverride = s.volcCredential;
+    _aiService.llm.providerKind = s.llmProvider;
+    _aiService.llm.apiKeyOverride = s.llmApiKey;
+    _aiService.llm.baseUrlOverride = s.llmBaseUrl;
+    _aiService.llm.modelOverride = s.llmModel;
+    autoGenerateSummary = s.autoGenerateSummary;
     autoTranscribe = s.autoTranscribe;
     autoRealtime = s.autoRealtime;
     transcriptLanguage = s.transcriptLanguage;
@@ -347,6 +358,11 @@ class RecorderController extends ChangeNotifier {
         translationTargetLanguage: translationTargetLanguage,
         ownerLanguage: ownerLanguage,
         guestLanguage: guestLanguage,
+        llmProvider: _aiService.llm.providerKind,
+        llmApiKey: _aiService.llm.apiKeyOverride,
+        llmBaseUrl: _aiService.llm.baseUrlOverride,
+        llmModel: _aiService.llm.modelOverride,
+        autoGenerateSummary: autoGenerateSummary,
       ),
       strict: strict,
     );
@@ -956,6 +972,10 @@ class RecorderController extends ChangeNotifier {
       if (metadata?.revision == entry.value.sourceRevision) {
         _recordingTranslations.putIfAbsent(entry.key, () => entry.value);
       }
+    }
+    final savedSummaries = await MeetingSummaryStore.load();
+    for (final entry in savedSummaries.entries) {
+      _summaries.putIfAbsent(entry.key, () => entry.value);
     }
     notifyListeners();
   }
@@ -2369,8 +2389,17 @@ class RecorderController extends ChangeNotifier {
   final MossSttService _mossStt;
   final XfyunSttService _xfyunStt;
   final VolcSttService _volcStt;
+  final MeetingAiService _aiService;
   late final MossJobQueue _mossJobs;
   final AppleSpeechService _appleSpeech;
+  bool autoGenerateSummary = true;
+  final Map<String, MeetingSummary> _summaries = {};
+  final Set<String> _summarizingKeys = {};
+  final Map<String, String> _summaryErrors = {};
+  final Map<String, List<AiQaMessage>> _singleQaHistory = {};
+  final List<AiQaMessage> crossNoteQaHistory = [];
+  bool crossNoteQaBusy = false;
+  String? crossNoteQaError;
   SttProvider speechProvider = SttProvider.soniox;
   String appleSourceLanguage = '';
   AppleSpeechCapabilities appleCapabilities =
@@ -4369,6 +4398,197 @@ class RecorderController extends ChangeNotifier {
       }
     }
     return null;
+  }
+
+  LlmProviderKind get llmProvider => _aiService.llm.providerKind;
+  String? get llmApiKey => _aiService.llm.apiKeyOverride;
+  String? get llmBaseUrl => _aiService.llm.baseUrlOverride;
+  String get llmModel => _aiService.llm.effectiveModel;
+  bool get llmConfigured => _aiService.llm.isConfigured;
+
+  Future<void> setLlmSettings({
+    LlmProviderKind? provider,
+    String? apiKey,
+    String? baseUrl,
+    String? model,
+    bool? autoSummary,
+  }) async {
+    if (provider != null) _aiService.llm.providerKind = provider;
+    if (apiKey != null) {
+      final trimmed = apiKey.trim();
+      _aiService.llm.apiKeyOverride = trimmed.isEmpty ? null : trimmed;
+    }
+    if (baseUrl != null) {
+      final trimmed = baseUrl.trim();
+      _aiService.llm.baseUrlOverride = trimmed.isEmpty ? null : trimmed;
+    }
+    if (model != null) {
+      final trimmed = model.trim();
+      _aiService.llm.modelOverride = trimmed.isEmpty ? null : trimmed;
+    }
+    if (autoSummary != null) autoGenerateSummary = autoSummary;
+    notifyListeners();
+    await _persistSettings();
+  }
+
+  String _summaryKeyFor(RecordingReference ref) {
+    final view = recordingView(ref);
+    return _recordingKey(fileId: view.reference.fileId, path: view.path);
+  }
+
+  MeetingSummary? summaryFor(RecordingReference ref) =>
+      _summaries[_summaryKeyFor(ref)];
+
+  bool isSummarizing(RecordingReference ref) =>
+      _summarizingKeys.contains(_summaryKeyFor(ref));
+
+  String? summaryErrorFor(RecordingReference ref) =>
+      _summaryErrors[_summaryKeyFor(ref)];
+
+  List<AiQaMessage> qaHistoryFor(RecordingReference ref) =>
+      List.unmodifiable(_singleQaHistory[_summaryKeyFor(ref)] ?? const []);
+
+  Future<void> generateMeetingSummary(RecordingReference ref) async {
+    final view = recordingView(ref);
+    final key = _recordingKey(fileId: view.reference.fileId, path: view.path);
+    if (_summarizingKeys.contains(key)) return;
+    if (view.segments.isEmpty && view.text.trim().isEmpty) return;
+
+    _summarizingKeys.add(key);
+    _summaryErrors.remove(key);
+    notifyListeners();
+    try {
+      final aliases = view.path != null
+          ? _speakerAliasesForPath(view.path!)
+          : (view.reference.fileId != null
+                ? (speakerAliasesByFileId[view.reference.fileId!] ?? const {})
+                : const <String, String>{});
+      final segments = view.segments.isNotEmpty
+          ? view.segments
+          : segmentsFromPlainText(view.text);
+      final revision = _transcriptMetadata[key]?.revision ?? 0;
+      final summary = await _aiService.generateSummary(
+        title: view.title,
+        segments: segments,
+        aliases: aliases,
+        sourceRevision: revision,
+      );
+      _summaries[key] = summary;
+      unawaited(MeetingSummaryStore.save(_summaries));
+    } on LlmException catch (e) {
+      _summaryErrors[key] = e.message;
+    } catch (_) {
+      _summaryErrors[key] = 'AI 纪要生成失败，请重试';
+    } finally {
+      _summarizingKeys.remove(key);
+      notifyListeners();
+    }
+  }
+
+  Future<void> toggleActionItemDone(
+    RecordingReference ref,
+    String actionId,
+  ) async {
+    final key = _summaryKeyFor(ref);
+    final summary = _summaries[key];
+    if (summary == null) return;
+    final updated = summary.copyWith(
+      actionItems: [
+        for (final item in summary.actionItems)
+          item.id == actionId ? item.copyWith(done: !item.done) : item,
+      ],
+    );
+    _summaries[key] = updated;
+    notifyListeners();
+    await MeetingSummaryStore.save(_summaries);
+  }
+
+  Future<void> askRecordingQuestion(
+    RecordingReference ref,
+    String question,
+  ) async {
+    final q = question.trim();
+    if (q.isEmpty) return;
+    final view = recordingView(ref);
+    final key = _recordingKey(fileId: view.reference.fileId, path: view.path);
+    final history = _singleQaHistory.putIfAbsent(key, () => []);
+    history.add(AiQaMessage(role: 'user', text: q));
+    notifyListeners();
+
+    try {
+      final aliases = view.path != null
+          ? _speakerAliasesForPath(view.path!)
+          : (view.reference.fileId != null
+                ? (speakerAliasesByFileId[view.reference.fileId!] ?? const {})
+                : const <String, String>{});
+      final segments = view.segments.isNotEmpty
+          ? view.segments
+          : segmentsFromPlainText(view.text);
+      final reply = await _aiService.askSingleRecording(
+        recordingKey: key,
+        title: view.title,
+        question: q,
+        segments: segments,
+        aliases: aliases,
+        history: history,
+      );
+      history.add(reply);
+    } on LlmException catch (e) {
+      history.add(AiQaMessage(role: 'assistant', text: e.message));
+    } catch (_) {
+      history.add(const AiQaMessage(role: 'assistant', text: '提问失败，请重试'));
+    }
+    notifyListeners();
+  }
+
+  Future<void> askCrossNoteQuestion(String question) async {
+    final q = question.trim();
+    if (q.isEmpty || crossNoteQaBusy) return;
+    crossNoteQaError = null;
+    crossNoteQaBusy = true;
+    crossNoteQaHistory.add(AiQaMessage(role: 'user', text: q));
+    notifyListeners();
+
+    try {
+      final docs = <NoteSearchDocument>[];
+      final seenKeys = <String>{};
+      for (final path in exportedPaths) {
+        final id = fileIdFromPath(path);
+        final key = _recordingKey(fileId: id, path: path);
+        if (!seenKeys.add(key)) continue;
+        final segs = segmentsForPath(path);
+        if (segs.isEmpty) continue;
+        final title = ExportCatalog.editableLabelFromPath(path);
+        docs.add(
+          NoteSearchDocument(
+            recordingKey: key,
+            title: title.isNotEmpty
+                ? title
+                : (id != null ? _recordingDateTitle(id) : path.split('/').last),
+            segments: segs,
+            summary: _summaries[key],
+            speakerAliases: _speakerAliasesForPath(path),
+          ),
+        );
+      }
+      final reply = await _aiService.askAcrossRecordings(
+        question: q,
+        documents: docs,
+        history: crossNoteQaHistory,
+      );
+      crossNoteQaHistory.add(reply);
+    } on LlmException catch (e) {
+      crossNoteQaError = e.message;
+      crossNoteQaHistory.add(AiQaMessage(role: 'assistant', text: e.message));
+    } catch (_) {
+      crossNoteQaError = '跨篇检索失败，请重试';
+      crossNoteQaHistory.add(
+        const AiQaMessage(role: 'assistant', text: '跨篇检索失败，请重试'),
+      );
+    } finally {
+      crossNoteQaBusy = false;
+      notifyListeners();
+    }
   }
 
   Future<void> setPlaybackSpeed(double speed) async {
