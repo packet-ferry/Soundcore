@@ -73,7 +73,7 @@ class SettingsScreen extends StatelessWidget {
                     _TranscriptLanguageSelector(controller: c),
                     const SizedBox(height: 8),
                     const Text(
-                      '使用 Gemini 4（默认 gemini-4-hydrogen）进行录音文件转写，自动区分发言人并保留时间戳',
+                      '录音时使用 Gemini Live API 实时转写，录音结束后由 Gemini 4 补齐说话人分离与毫秒时间戳',
                       style: TextStyle(
                         color: AppColors.textSecondary,
                         fontSize: 13,
@@ -123,7 +123,8 @@ class SettingsScreen extends StatelessWidget {
                       ),
                     ),
                   ],
-                  if (!c.speechProvider.fileOnly) ...[
+                  if (c.speechProvider == SttProvider.soniox ||
+                      c.speechProvider == SttProvider.apple) ...[
                     const Divider(height: 28),
                     _SttModeSelector(controller: c),
                   ],

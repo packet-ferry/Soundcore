@@ -15,6 +15,7 @@ import '../ai/soniox_stt_stream.dart';
 import '../ai/soniox_languages.dart';
 import '../ai/stt_types.dart';
 import '../ai/apple_speech.dart';
+import '../ai/gemini_live_stt_stream.dart';
 import '../ai/gemini_stt.dart';
 import '../ai/llm_client.dart';
 import '../ai/meeting_ai_service.dart';
@@ -335,9 +336,11 @@ class RecorderController extends ChangeNotifier {
       saved: s.speechProvider,
       appleSupported: appleCapabilities.supported,
       sonioxConfigured: _sonioxStt.isConfigured,
+      geminiConfigured: (_geminiStt.apiKey ?? _aiService.llm.apiKey) != null,
     );
     if (speechProvider.fileOnly ||
-        (speechProvider == SttProvider.apple &&
+        ((speechProvider == SttProvider.apple ||
+                speechProvider == SttProvider.gemini) &&
             sttMode == SttDisplayMode.conversation)) {
       sttMode = SttDisplayMode.transcription;
     }
@@ -1420,6 +1423,12 @@ class RecorderController extends ChangeNotifier {
                 config.appleTranslationReady
             ? config.targetLanguage
             : null,
+      );
+    }
+    if (config.provider == SttProvider.gemini) {
+      return GeminiLiveSttStreamSession(
+        apiKey: config.geminiKey!,
+        sampleRate: 16000,
       );
     }
     final communication = config.mode == SttDisplayMode.conversation;

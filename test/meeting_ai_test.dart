@@ -1,9 +1,11 @@
 import 'dart:convert';
 
+import 'package:anker_recorder/ai/gemini_live_stt_stream.dart';
 import 'package:anker_recorder/ai/gemini_stt.dart';
 import 'package:anker_recorder/ai/llm_client.dart';
 import 'package:anker_recorder/ai/meeting_ai_service.dart';
 import 'package:anker_recorder/ai/meeting_summary.dart';
+import 'package:anker_recorder/ai/speech_provider.dart';
 import 'package:anker_recorder/ai/stt_types.dart';
 import 'package:anker_recorder/state/app_settings_store.dart';
 import 'package:anker_recorder/state/meeting_summary_store.dart';
@@ -186,5 +188,26 @@ void main() {
     expect(result.segments[1].language, 'en');
     expect(result.text, contains('说话人 1：大家好'));
     expect(result.text, contains('说话人 2：Hello'));
+  });
+
+  test('GeminiLiveSttStreamSession builds valid BidiGenerateContent setup payload', () {
+    final session = GeminiLiveSttStreamSession(apiKey: 'AIzaTest');
+    final setup = session.setupPayloadForTesting['setup'] as Map<String, dynamic>;
+    expect(setup['model'], 'models/gemini-3.8-live');
+    expect(setup['inputAudioTranscription'], isA<Map>());
+    expect(
+      (setup['generationConfig'] as Map)['responseModalities'],
+      ['AUDIO'],
+    );
+    expect(
+      initialSpeechProvider(
+        saved: null,
+        appleSupported: true,
+        sonioxConfigured: false,
+        geminiConfigured: true,
+      ),
+      SttProvider.gemini,
+    );
+    expect(SttProvider.gemini.fileOnly, isFalse);
   });
 }
