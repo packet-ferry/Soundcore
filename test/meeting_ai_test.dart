@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:anker_recorder/ai/gemini_stt.dart';
 import 'package:anker_recorder/ai/llm_client.dart';
 import 'package:anker_recorder/ai/meeting_ai_service.dart';
 import 'package:anker_recorder/ai/meeting_summary.dart';
@@ -102,7 +103,7 @@ void main() {
       jsonMode: true,
     );
 
-    expect(capturedUri.toString(), contains('gemini-2.5-flash:generateContent'));
+    expect(capturedUri.toString(), contains('gemini-4-hydrogen:generateContent'));
     expect(capturedHeaders['x-goog-api-key'], 'test-gemini-key');
     expect(
       (capturedBody['generationConfig'] as Map)['responseMimeType'],
@@ -165,5 +166,25 @@ void main() {
     expect(decoded.llmApiKey, 'AIzaTest');
     expect(decoded.llmModel, 'gemini-2.5-pro');
     expect(decoded.autoGenerateSummary, isFalse);
+  });
+
+  test('GeminiSttService.parseResponse extracts diarized segments and timestamps', () {
+    const raw = '''```json
+{
+  "language": "zh",
+  "segments": [
+    {"speakerId": "1", "startMs": 500, "endMs": 2200, "text": "大家好", "language": "zh"},
+    {"speakerId": "2", "startMs": 2500, "endMs": 4100, "text": "Hello", "language": "en"}
+  ]
+}
+```''';
+    final result = GeminiSttService.parseResponse(raw, sourcePath: '/tmp/a.ogg');
+    expect(result.language, 'zh');
+    expect(result.segments, hasLength(2));
+    expect(result.segments[0].speakerId, '1');
+    expect(result.segments[0].startMs, 500);
+    expect(result.segments[1].language, 'en');
+    expect(result.text, contains('说话人 1：大家好'));
+    expect(result.text, contains('说话人 2：Hello'));
   });
 }

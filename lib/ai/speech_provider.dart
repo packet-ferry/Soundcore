@@ -1,6 +1,7 @@
 enum SttProvider {
   apple('Apple 设备端'),
   soniox('Soniox'),
+  gemini('Gemini 4'),
   moss('MOSS Pro'),
   xfyun('讯飞'),
   volc('火山引擎');
@@ -9,7 +10,8 @@ enum SttProvider {
   final String label;
 
   /// Providers that only transcribe saved files after recording ends.
-  bool get fileOnly => this == moss || this == xfyun || this == volc;
+  bool get fileOnly =>
+      this == gemini || this == moss || this == xfyun || this == volc;
 
   static SttProvider? parse(Object? value) {
     for (final provider in values) {

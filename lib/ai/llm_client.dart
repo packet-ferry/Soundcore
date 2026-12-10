@@ -41,7 +41,7 @@ class LlmException implements Exception {
 class LlmClient {
   LlmClient({http.Client? client}) : _client = client ?? http.Client();
 
-  static const defaultGeminiModel = 'gemini-2.5-flash';
+  static const defaultGeminiModel = 'gemini-4-hydrogen';
   static const defaultOpenAiBaseUrl = 'https://api.openai.com/v1';
   static const defaultOpenAiModel = 'gpt-4o-mini';
 

@@ -62,6 +62,23 @@ class SettingsScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 14),
                     _TranscriptLanguageSelector(controller: c),
+                  ] else if (c.speechProvider == SttProvider.gemini) ...[
+                    _ApiKeyField(
+                      key: const ValueKey('apikey-gemini-stt'),
+                      label: 'Gemini API Key',
+                      initialValue: c.llmApiKey ?? '',
+                      onSave: (v) => c.setLlmSettings(apiKey: v),
+                    ),
+                    const SizedBox(height: 12),
+                    _TranscriptLanguageSelector(controller: c),
+                    const SizedBox(height: 8),
+                    const Text(
+                      '使用 Gemini 4（默认 gemini-4-hydrogen）进行录音文件转写，自动区分发言人并保留时间戳',
+                      style: TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 13,
+                      ),
+                    ),
                   ] else if (c.speechProvider == SttProvider.moss)
                     _MossKeyField(controller: c)
                   else if (c.speechProvider == SttProvider.xfyun) ...[

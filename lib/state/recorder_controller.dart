@@ -15,6 +15,7 @@ import '../ai/soniox_stt_stream.dart';
 import '../ai/soniox_languages.dart';
 import '../ai/stt_types.dart';
 import '../ai/apple_speech.dart';
+import '../ai/gemini_stt.dart';
 import '../ai/llm_client.dart';
 import '../ai/meeting_ai_service.dart';
 import '../ai/meeting_summary.dart';
@@ -61,6 +62,7 @@ class RecorderController extends ChangeNotifier {
     AppleSpeechService? appleSpeech,
     SonioxSttService? sonioxSpeech,
     MossSttService? mossSpeech,
+    GeminiSttService? geminiSpeech,
     MossJobStore? mossJobStore,
     MeetingAiService? aiService,
     this.recordingShortcutScanTimeout = const Duration(seconds: 30),
@@ -68,6 +70,7 @@ class RecorderController extends ChangeNotifier {
        _appleSpeech = appleSpeech ?? AppleSpeechService(),
        _sonioxStt = sonioxSpeech ?? SonioxSttService(),
        _mossStt = mossSpeech ?? MossSttService(),
+       _geminiStt = geminiSpeech ?? GeminiSttService(),
        _xfyunStt = XfyunSttService(),
        _volcStt = VolcSttService(),
        _aiService = aiService ?? MeetingAiService(),
@@ -485,6 +488,7 @@ class RecorderController extends ChangeNotifier {
     appleTranslationReady: appleTranslationAvailable,
     sonioxKey: _sonioxStt.apiKey,
     mossKey: _mossStt.apiKey,
+    geminiKey: _geminiStt.apiKey ?? _aiService.llm.apiKey,
     xfyunKey: _xfyunStt.credential,
     volcKey: _volcStt.credential,
   );
@@ -506,6 +510,8 @@ class RecorderController extends ChangeNotifier {
       ? config.appleReady && config.sourceLanguage.isNotEmpty
       : config.provider == SttProvider.moss
       ? config.mossKey?.isNotEmpty == true
+      : config.provider == SttProvider.gemini
+      ? config.geminiKey?.isNotEmpty == true
       : config.provider == SttProvider.xfyun
       ? parseAppCredential(config.xfyunKey) != null
       : config.provider == SttProvider.volc
@@ -1050,7 +1056,8 @@ class RecorderController extends ChangeNotifier {
             owner!.finalizing = false;
             unawaited(_enqueueMossRecording(owner, finishedPath));
           } else if (owner != null &&
-              (owner.configuration.provider == SttProvider.xfyun ||
+              (owner.configuration.provider == SttProvider.gemini ||
+                  owner.configuration.provider == SttProvider.xfyun ||
                   owner.configuration.provider == SttProvider.volc) &&
               owner.configuration.enabled &&
               _isConfigured(owner.configuration)) {
@@ -2178,6 +2185,17 @@ class RecorderController extends ChangeNotifier {
         onProgress: onProgress,
       );
     }
+    if (config.provider == SttProvider.gemini) {
+      return _geminiStt.transcribePath(
+        path,
+        apiKeyValue: config.geminiKey,
+        modelValue: _aiService.llm.providerKind == LlmProviderKind.gemini
+            ? _aiService.llm.effectiveModel
+            : null,
+        language: config.sourceLanguage,
+        onProgress: onProgress,
+      );
+    }
     if (config.provider == SttProvider.xfyun) {
       return _xfyunStt.transcribePath(
         path,
@@ -2387,6 +2405,7 @@ class RecorderController extends ChangeNotifier {
   int pcmFramesDecoded = 0;
   final SonioxSttService _sonioxStt;
   final MossSttService _mossStt;
+  final GeminiSttService _geminiStt;
   final XfyunSttService _xfyunStt;
   final VolcSttService _volcStt;
   final MeetingAiService _aiService;
@@ -4911,6 +4930,7 @@ class _SpeechConfiguration {
     required this.appleTranslationReady,
     this.sonioxKey,
     this.mossKey,
+    this.geminiKey,
     this.xfyunKey,
     this.volcKey,
   });
@@ -4925,6 +4945,7 @@ class _SpeechConfiguration {
   final bool appleTranslationReady;
   final String? sonioxKey;
   final String? mossKey;
+  final String? geminiKey;
   final String? xfyunKey;
   final String? volcKey;
 
@@ -4941,6 +4962,7 @@ class _SpeechConfiguration {
         appleTranslationReady: appleTranslationReady,
         sonioxKey: sonioxKey,
         mossKey: mossKey,
+        geminiKey: geminiKey,
         xfyunKey: xfyunKey,
         volcKey: volcKey,
       );
