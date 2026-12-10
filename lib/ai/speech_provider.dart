@@ -2,6 +2,7 @@ enum SttProvider {
   apple('Apple 设备端'),
   soniox('Soniox'),
   gemini('Gemini (Live + 4)'),
+  qwen('Qwen3.8-Omni-Flash'),
   moss('MOSS Pro'),
   xfyun('讯飞'),
   volc('火山引擎');

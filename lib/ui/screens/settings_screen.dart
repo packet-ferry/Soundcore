@@ -79,6 +79,23 @@ class SettingsScreen extends StatelessWidget {
                         fontSize: 13,
                       ),
                     ),
+                  ] else if (c.speechProvider == SttProvider.qwen) ...[
+                    _ApiKeyField(
+                      key: const ValueKey('apikey-qwen-stt'),
+                      label: '阿里云百炼 DashScope API Key',
+                      initialValue: c.qwenApiKeyStored ?? '',
+                      onSave: c.setQwenApiKey,
+                    ),
+                    const SizedBox(height: 12),
+                    _TranscriptLanguageSelector(controller: c),
+                    const SizedBox(height: 8),
+                    const Text(
+                      '录音时使用 Qwen3.8-Omni-Flash-Realtime 实时转写，录音结束后由 Qwen3.8-Omni-Flash 补齐说话人分离与毫秒时间戳',
+                      style: TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 13,
+                      ),
+                    ),
                   ] else if (c.speechProvider == SttProvider.moss)
                     _MossKeyField(controller: c)
                   else if (c.speechProvider == SttProvider.xfyun) ...[

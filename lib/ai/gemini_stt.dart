@@ -236,7 +236,6 @@ class GeminiSttService {
     }
   }
 
-  @visibleForTesting
   static SttResult parseResponse(
     String rawText, {
     String? sourcePath,

@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:anker_recorder/ai/gemini_live_stt_stream.dart';
 import 'package:anker_recorder/ai/gemini_stt.dart';
+import 'package:anker_recorder/ai/qwen_live_stt_stream.dart';
+import 'package:anker_recorder/ai/qwen_stt.dart';
 import 'package:anker_recorder/ai/llm_client.dart';
 import 'package:anker_recorder/ai/meeting_ai_service.dart';
 import 'package:anker_recorder/ai/meeting_summary.dart';
@@ -209,5 +211,38 @@ void main() {
       SttProvider.gemini,
     );
     expect(SttProvider.gemini.fileOnly, isFalse);
+  });
+
+  test('QwenSttService & QwenOmniLiveSttStreamSession configuration and parsing', () {
+    expect(SttProvider.qwen.fileOnly, isFalse);
+    expect(SttProvider.parse('qwen'), SttProvider.qwen);
+
+    const settings = AppSettings(
+      speechProvider: SttProvider.qwen,
+      qwenApiKey: 'sk-dashscope-test',
+    );
+    final decoded = AppSettings.fromJson(settings.toJson());
+    expect(decoded.speechProvider, SttProvider.qwen);
+    expect(decoded.qwenApiKey, 'sk-dashscope-test');
+
+    final live = QwenOmniLiveSttStreamSession(apiKey: 'sk-dashscope-test');
+    final update = live.sessionUpdatePayloadForTesting;
+    expect(update['type'], 'session.update');
+    final session = update['session'] as Map<String, dynamic>;
+    expect(session['input_audio_format'], 'pcm16');
+    expect(
+      (session['input_audio_transcription'] as Map)['model'],
+      'qwen3-asr-flash-realtime',
+    );
+
+    const raw = '''{
+      "language": "zh",
+      "segments": [
+        {"speakerId": "1", "startMs": 0, "endMs": 1800, "text": "开始开会", "language": "zh"}
+      ]
+    }''';
+    final result = QwenSttService.parseResponse(raw, sourcePath: '/tmp/a.wav');
+    expect(result.segments, hasLength(1));
+    expect(result.text, contains('说话人 1：开始开会'));
   });
 }

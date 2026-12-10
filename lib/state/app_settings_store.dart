@@ -63,6 +63,7 @@ class AppSettings {
     this.speechProvider,
     this.appleSourceLanguage = '',
     this.sonioxApiKey,
+    this.qwenApiKey,
     this.mossApiKey,
     this.xfyunCredential,
     this.volcCredential,
@@ -81,6 +82,7 @@ class AppSettings {
   });
 
   final String? sonioxApiKey;
+  final String? qwenApiKey;
   final String? mossApiKey;
   final String? xfyunCredential;
   final String? volcCredential;
@@ -105,6 +107,7 @@ class AppSettings {
     SttProvider? speechProvider,
     String? appleSourceLanguage,
     String? sonioxApiKey,
+    String? qwenApiKey,
     String? mossApiKey,
     bool? autoTranscribe,
     bool? autoRealtime,
@@ -120,6 +123,7 @@ class AppSettings {
       speechProvider: speechProvider ?? this.speechProvider,
       appleSourceLanguage: appleSourceLanguage ?? this.appleSourceLanguage,
       mossApiKey: clearMoss ? null : (mossApiKey ?? this.mossApiKey),
+      qwenApiKey: qwenApiKey ?? this.qwenApiKey,
       xfyunCredential: xfyunCredential,
       volcCredential: volcCredential,
       sonioxApiKey: clearSoniox ? null : (sonioxApiKey ?? this.sonioxApiKey),
@@ -139,6 +143,7 @@ class AppSettings {
     'appleSourceLanguage': appleSourceLanguage,
     if (sonioxApiKey != null && sonioxApiKey!.isNotEmpty)
       'sonioxApiKey': sonioxApiKey,
+    if (qwenApiKey != null && qwenApiKey!.isNotEmpty) 'qwenApiKey': qwenApiKey,
     if (mossApiKey != null && mossApiKey!.isNotEmpty) 'mossApiKey': mossApiKey,
     if (xfyunCredential != null && xfyunCredential!.isNotEmpty)
       'xfyunCredential': xfyunCredential,
@@ -176,6 +181,7 @@ class AppSettings {
       speechProvider: SttProvider.parse(map['speechProvider']),
       appleSourceLanguage: _str(map['appleSourceLanguage']) ?? '',
       sonioxApiKey: _str(map['sonioxApiKey']),
+      qwenApiKey: _str(map['qwenApiKey']),
       mossApiKey: _str(map['mossApiKey']),
       xfyunCredential: _str(map['xfyunCredential']),
       volcCredential: _str(map['volcCredential']),

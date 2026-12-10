@@ -17,6 +17,8 @@ import '../ai/stt_types.dart';
 import '../ai/apple_speech.dart';
 import '../ai/gemini_live_stt_stream.dart';
 import '../ai/gemini_stt.dart';
+import '../ai/qwen_live_stt_stream.dart';
+import '../ai/qwen_stt.dart';
 import '../ai/llm_client.dart';
 import '../ai/meeting_ai_service.dart';
 import '../ai/meeting_summary.dart';
@@ -64,6 +66,7 @@ class RecorderController extends ChangeNotifier {
     SonioxSttService? sonioxSpeech,
     MossSttService? mossSpeech,
     GeminiSttService? geminiSpeech,
+    QwenSttService? qwenSpeech,
     MossJobStore? mossJobStore,
     MeetingAiService? aiService,
     this.recordingShortcutScanTimeout = const Duration(seconds: 30),
@@ -72,6 +75,7 @@ class RecorderController extends ChangeNotifier {
        _sonioxStt = sonioxSpeech ?? SonioxSttService(),
        _mossStt = mossSpeech ?? MossSttService(),
        _geminiStt = geminiSpeech ?? GeminiSttService(),
+       _qwenStt = qwenSpeech ?? QwenSttService(),
        _xfyunStt = XfyunSttService(),
        _volcStt = VolcSttService(),
        _aiService = aiService ?? MeetingAiService(),
@@ -307,6 +311,7 @@ class RecorderController extends ChangeNotifier {
     final s = await AppSettingsStore.load();
     if (s.sonioxApiKey != null) _sonioxStt.apiKeyOverride = s.sonioxApiKey;
     _mossStt.apiKeyOverride = s.mossApiKey;
+    _qwenStt.apiKeyOverride = s.qwenApiKey;
     _xfyunStt.credentialOverride = s.xfyunCredential;
     _volcStt.credentialOverride = s.volcCredential;
     _aiService.llm.providerKind = s.llmProvider;
@@ -340,7 +345,8 @@ class RecorderController extends ChangeNotifier {
     );
     if (speechProvider.fileOnly ||
         ((speechProvider == SttProvider.apple ||
-                speechProvider == SttProvider.gemini) &&
+                speechProvider == SttProvider.gemini ||
+                speechProvider == SttProvider.qwen) &&
             sttMode == SttDisplayMode.conversation)) {
       sttMode = SttDisplayMode.transcription;
     }
@@ -354,6 +360,7 @@ class RecorderController extends ChangeNotifier {
         speechProvider: speechProvider,
         appleSourceLanguage: appleSourceLanguage,
         sonioxApiKey: _sonioxStt.apiKeyOverride,
+        qwenApiKey: _qwenStt.apiKeyOverride,
         mossApiKey: _mossStt.apiKeyOverride,
         xfyunCredential: _xfyunStt.credentialOverride,
         volcCredential: _volcStt.credentialOverride,
@@ -460,7 +467,9 @@ class RecorderController extends ChangeNotifier {
     if (provider == speechProvider) return;
     speechProvider = provider;
     if (provider.fileOnly ||
-        (provider == SttProvider.apple &&
+        ((provider == SttProvider.apple ||
+                provider == SttProvider.gemini ||
+                provider == SttProvider.qwen) &&
             sttMode == SttDisplayMode.conversation)) {
       sttMode = SttDisplayMode.transcription;
     }
@@ -492,6 +501,7 @@ class RecorderController extends ChangeNotifier {
     sonioxKey: _sonioxStt.apiKey,
     mossKey: _mossStt.apiKey,
     geminiKey: _geminiStt.apiKey ?? _aiService.llm.apiKey,
+    qwenKey: _qwenStt.apiKey,
     xfyunKey: _xfyunStt.credential,
     volcKey: _volcStt.credential,
   );
@@ -515,6 +525,8 @@ class RecorderController extends ChangeNotifier {
       ? config.mossKey?.isNotEmpty == true
       : config.provider == SttProvider.gemini
       ? config.geminiKey?.isNotEmpty == true
+      : config.provider == SttProvider.qwen
+      ? config.qwenKey?.isNotEmpty == true
       : config.provider == SttProvider.xfyun
       ? parseAppCredential(config.xfyunKey) != null
       : config.provider == SttProvider.volc
@@ -742,6 +754,7 @@ class RecorderController extends ChangeNotifier {
     if (error is MossException) return error.message;
     if (error is ChinaSttException) return error.message;
     if (error is GeminiSttException) return error.message;
+    if (error is QwenSttException) return error.message;
     final code = error is PlatformException ? error.code : error.toString();
     return switch (code) {
       'unsupported' => '此设备不支持设备端处理，请在设置中选择云端语音服务',
@@ -1425,7 +1438,8 @@ class RecorderController extends ChangeNotifier {
       _pendingPcm.clear();
       transcriptError = config.provider == SttProvider.apple
           ? _speechErrorMessage(e)
-          : config.provider == SttProvider.gemini
+          : (config.provider == SttProvider.gemini ||
+                config.provider == SttProvider.qwen)
           ? '实时转写失败（$e），可在录音保存后重试'
           : '实时转写失败，可在录音保存后重试';
       _snapshotLiveText();
@@ -1457,6 +1471,12 @@ class RecorderController extends ChangeNotifier {
     if (config.provider == SttProvider.gemini) {
       return GeminiLiveSttStreamSession(
         apiKey: config.geminiKey!,
+        sampleRate: 16000,
+      );
+    }
+    if (config.provider == SttProvider.qwen) {
+      return QwenOmniLiveSttStreamSession(
+        apiKey: config.qwenKey!,
         sampleRate: 16000,
       );
     }
@@ -1780,6 +1800,13 @@ class RecorderController extends ChangeNotifier {
     unawaited(_persistSettings());
   }
 
+  void setQwenApiKey(String? key) {
+    final t = key?.trim();
+    _qwenStt.apiKeyOverride = (t == null || t.isEmpty) ? null : t;
+    notifyListeners();
+    unawaited(_persistSettings());
+  }
+
   String? get xfyunCredentialStored => _xfyunStt.credentialOverride;
   String? get volcCredentialStored => _volcStt.credentialOverride;
 
@@ -1799,6 +1826,7 @@ class RecorderController extends ChangeNotifier {
 
   /// Saved / override keys for Settings text fields (not env-only secrets).
   String? get sonioxApiKeyStored => _sonioxStt.apiKeyOverride;
+  String? get qwenApiKeyStored => _qwenStt.apiKeyOverride;
 
   bool get sttConfigured =>
       _settingsReady && _isConfigured(_settingsConfiguration);
@@ -2237,6 +2265,23 @@ class RecorderController extends ChangeNotifier {
         onProgress: onProgress,
       );
     }
+    if (config.provider == SttProvider.qwen) {
+      final wavPath = path.toLowerCase().endsWith('.wav')
+          ? path
+          : await _convertExportToWav(path);
+      if (isCurrent != null && !isCurrent()) {
+        throw PlatformException(code: 'cancelled');
+      }
+      if (!wavPath.toLowerCase().endsWith('.wav')) {
+        throw PlatformException(code: 'audio_invalid');
+      }
+      return _qwenStt.transcribePath(
+        wavPath,
+        apiKeyValue: config.qwenKey,
+        language: config.sourceLanguage,
+        onProgress: onProgress,
+      );
+    }
     if (config.provider == SttProvider.xfyun) {
       return _xfyunStt.transcribePath(
         path,
@@ -2447,6 +2492,7 @@ class RecorderController extends ChangeNotifier {
   final SonioxSttService _sonioxStt;
   final MossSttService _mossStt;
   final GeminiSttService _geminiStt;
+  final QwenSttService _qwenStt;
   final XfyunSttService _xfyunStt;
   final VolcSttService _volcStt;
   final MeetingAiService _aiService;
@@ -4972,6 +5018,7 @@ class _SpeechConfiguration {
     this.sonioxKey,
     this.mossKey,
     this.geminiKey,
+    this.qwenKey,
     this.xfyunKey,
     this.volcKey,
   });
@@ -4987,6 +5034,7 @@ class _SpeechConfiguration {
   final String? sonioxKey;
   final String? mossKey;
   final String? geminiKey;
+  final String? qwenKey;
   final String? xfyunKey;
   final String? volcKey;
 
@@ -5004,6 +5052,7 @@ class _SpeechConfiguration {
         sonioxKey: sonioxKey,
         mossKey: mossKey,
         geminiKey: geminiKey,
+        qwenKey: qwenKey,
         xfyunKey: xfyunKey,
         volcKey: volcKey,
       );
