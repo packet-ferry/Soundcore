@@ -295,4 +295,56 @@ void main() {
     expect(attempts, 2);
     expect(result.text, contains('测试重试成功'));
   });
+
+  test('QwenSttService splits long raw opus files into 45s chunks and offsets timestamps', () async {
+    final tempDir = await Directory.systemTemp.createTemp('qwen_chunk_test');
+    final opusFile = File('${tempDir.path}/long.opus');
+    // 2300 frames * 160 bytes = 368,000 bytes (46s -> 2 chunks: 45s + 1s).
+    await opusFile.writeAsBytes(List<int>.filled(2300 * 160, 0x11));
+    addTearDown(() => tempDir.delete(recursive: true));
+
+    var chunkCall = 0;
+    final mockClient = MockClient((request) async {
+      chunkCall++;
+      final text = chunkCall == 1 ? '第一段' : '第二段';
+      return http.Response.bytes(
+        utf8.encode(
+          jsonEncode({
+            'choices': [
+              {
+                'message': {
+                  'content': jsonEncode({
+                    'language': 'zh',
+                    'segments': [
+                      {
+                        'speakerId': '1',
+                        'startMs': 100,
+                        'endMs': 900,
+                        'text': text,
+                        'language': 'zh',
+                      },
+                    ],
+                  }),
+                },
+              },
+            ],
+          }),
+        ),
+        200,
+      );
+    });
+
+    final service = QwenSttService(client: mockClient);
+    final result = await service.transcribePath(
+      opusFile.path,
+      apiKeyValue: 'sk-dashscope-test',
+    );
+    expect(chunkCall, 2);
+    expect(result.segments, hasLength(2));
+    expect(result.segments[0].startMs, 100);
+    expect(result.segments[1].startMs, 45100);
+    expect(result.segments[1].endMs, 45900);
+    expect(result.text, contains('第一段'));
+    expect(result.text, contains('第二段'));
+  });
 }

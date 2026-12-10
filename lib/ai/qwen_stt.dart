@@ -36,6 +36,11 @@ class QwenSttService {
 
   static const defaultBaseUrl = 'https://dashscope.aliyuncs.com/compatible-mode/v1';
   static const defaultModel = 'qwen3.8-omni-flash';
+  // 45 seconds of 160-byte Opus frames (20 ms/frame) keeps base64 payloads
+  // well below DashScope's chat/completions gateway limit.
+  static const _chunkFrames = 2250;
+  static const _chunkRawBytes = _chunkFrames * OggOpus.frameSize;
+  static const _chunkDurationMs = _chunkFrames * 20;
 
   final http.Client _client;
   String? apiKeyOverride;
@@ -62,6 +67,26 @@ class QwenSttService {
     if (key == null) throw const QwenSttException('credentials');
 
     onProgress?.call(const SttFileProgress(SttFileStage.preparing));
+    final sourceFile = File(path);
+    if (!await sourceFile.exists() || await sourceFile.length() < 64) {
+      throw const QwenSttException('audio');
+    }
+
+    if (path.toLowerCase().endsWith('.opus')) {
+      final rawBytes = await sourceFile.readAsBytes();
+      if (!OggOpus.isOgg(rawBytes) &&
+          !OggOpus.isWav(rawBytes) &&
+          rawBytes.length > _chunkRawBytes) {
+        return _transcribeChunkedOpus(
+          rawBytes,
+          key: key,
+          sourcePath: path,
+          language: language,
+          onProgress: onProgress,
+        );
+      }
+    }
+
     final playable = path.toLowerCase().endsWith('.opus')
         ? await OggOpus.ensurePlayable(path)
         : path;
@@ -87,6 +112,112 @@ class QwenSttService {
 
     final duration = await AudioDuration.read(playable);
     onProgress?.call(const SttFileProgress(SttFileStage.processing));
+    final result = await _transcribeBytes(
+      bytes,
+      key: key,
+      format: format,
+      mimeType: mimeType,
+      sourcePath: path,
+      durationSec: duration == null ? null : duration.inMilliseconds / 1000,
+      language: language,
+      onProgress: onProgress,
+    );
+    return result;
+  }
+
+  Future<SttResult> _transcribeChunkedOpus(
+    Uint8List rawBytes, {
+    required String key,
+    required String sourcePath,
+    String? language,
+    SttFileProgressCallback? onProgress,
+  }) async {
+    final totalDurationSec = (rawBytes.length / OggOpus.frameSize) * 0.02;
+    final allSegments = <TranscriptSegment>[];
+    final fallbackTexts = <String>[];
+    String? detectedLanguage;
+
+    var offset = 0;
+    var chunkIndex = 0;
+    while (offset < rawBytes.length) {
+      final end = (offset + _chunkRawBytes <= rawBytes.length)
+          ? offset + _chunkRawBytes
+          : rawBytes.length;
+      final slice = Uint8List.sublistView(rawBytes, offset, end);
+      final oggBytes = OggOpus.muxRawFrames(slice);
+      final chunkOffsetMs = chunkIndex * _chunkDurationMs;
+
+      onProgress?.call(
+        SttFileProgress(
+          SttFileStage.uploading,
+          uploadedBytes: offset,
+          totalBytes: rawBytes.length,
+        ),
+      );
+
+      try {
+        final chunkResult = await _transcribeBytes(
+          oggBytes,
+          key: key,
+          format: 'ogg',
+          mimeType: 'audio/ogg',
+          sourcePath: sourcePath,
+          durationSec: (slice.length / OggOpus.frameSize) * 0.02,
+          language: language,
+        );
+        detectedLanguage ??= chunkResult.language;
+        if (chunkResult.segments.isNotEmpty) {
+          for (final seg in chunkResult.segments) {
+            allSegments.add(
+              TranscriptSegment(
+                id: 'c${chunkIndex}_${seg.id}',
+                startMs: seg.startMs + chunkOffsetMs,
+                endMs: seg.endMs + chunkOffsetMs,
+                text: seg.text,
+                speakerId: seg.speakerId,
+                language: seg.language,
+              ),
+            );
+          }
+        } else if (chunkResult.text.trim().isNotEmpty) {
+          fallbackTexts.add(chunkResult.text.trim());
+        }
+      } on QwenSttException catch (e) {
+        if (e.code != 'empty') rethrow;
+      }
+
+      offset = end;
+      chunkIndex++;
+    }
+
+    onProgress?.call(const SttFileProgress(SttFileStage.fetching));
+    if (allSegments.isEmpty && fallbackTexts.isEmpty) {
+      throw const QwenSttException('empty');
+    }
+
+    final mergedText = allSegments.isNotEmpty
+        ? renderTranscriptFromSegments(allSegments)
+        : fallbackTexts.join('\n');
+
+    return SttResult(
+      text: mergedText,
+      durationSec: totalDurationSec,
+      language: detectedLanguage ?? language,
+      sourcePath: sourcePath,
+      segments: allSegments,
+    );
+  }
+
+  Future<SttResult> _transcribeBytes(
+    Uint8List bytes, {
+    required String key,
+    required String format,
+    required String mimeType,
+    required String sourcePath,
+    double? durationSec,
+    String? language,
+    SttFileProgressCallback? onProgress,
+  }) async {
 
     final langHint =
         (language != null && language.isNotEmpty && language != 'auto')
@@ -206,8 +337,8 @@ class QwenSttService {
 
       return parseResponse(
         rawText,
-        sourcePath: path,
-        durationSec: duration == null ? null : duration.inMilliseconds / 1000,
+        sourcePath: sourcePath,
+        durationSec: durationSec,
         fallbackLanguage: language,
       );
     } on QwenSttException {
