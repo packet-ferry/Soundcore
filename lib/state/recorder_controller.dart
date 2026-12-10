@@ -2266,17 +2266,8 @@ class RecorderController extends ChangeNotifier {
       );
     }
     if (config.provider == SttProvider.qwen) {
-      final wavPath = path.toLowerCase().endsWith('.wav')
-          ? path
-          : await _convertExportToWav(path);
-      if (isCurrent != null && !isCurrent()) {
-        throw PlatformException(code: 'cancelled');
-      }
-      if (!wavPath.toLowerCase().endsWith('.wav')) {
-        throw PlatformException(code: 'audio_invalid');
-      }
       return _qwenStt.transcribePath(
-        wavPath,
+        path,
         apiKeyValue: config.qwenKey,
         language: config.sourceLanguage,
         onProgress: onProgress,

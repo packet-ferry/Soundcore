@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../audio/audio_duration.dart';
+import '../audio/ogg_opus.dart';
 import 'gemini_stt.dart';
 import 'stt_types.dart';
 
@@ -18,7 +19,8 @@ class QwenSttException implements Exception {
     'credentials' => '请先配置阿里云百炼 DashScope API Key',
     'audio' => '无法读取录音，请重新下载',
     'rate_limit' => 'Qwen 请求过于频繁，请稍后重试',
-    'network' => '无法连接阿里云百炼服务，请检查网络后重试',
+    'network' =>
+      '无法连接阿里云百炼服务${detail == null ? '' : '（$detail）'}，请检查网络后重试',
     'empty' => '未识别到语音，可重试',
     _ => 'Qwen 转写失败${detail == null ? '' : '（$detail）'}，请重试',
   };
@@ -60,13 +62,16 @@ class QwenSttService {
     if (key == null) throw const QwenSttException('credentials');
 
     onProgress?.call(const SttFileProgress(SttFileStage.preparing));
-    final file = File(path);
+    final playable = path.toLowerCase().endsWith('.opus')
+        ? await OggOpus.ensurePlayable(path)
+        : path;
+    final file = File(playable);
     if (!await file.exists() || await file.length() < 64) {
       throw const QwenSttException('audio');
     }
 
     final bytes = await file.readAsBytes();
-    final lower = path.toLowerCase();
+    final lower = playable.toLowerCase();
     final String format;
     final String mimeType;
     if (lower.endsWith('.mp3')) {
@@ -80,7 +85,7 @@ class QwenSttService {
       mimeType = 'audio/wav';
     }
 
-    final duration = await AudioDuration.read(path);
+    final duration = await AudioDuration.read(playable);
     onProgress?.call(const SttFileProgress(SttFileStage.processing));
 
     final langHint =

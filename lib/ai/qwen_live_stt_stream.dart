@@ -47,6 +47,8 @@ class QwenOmniLiveSttStreamSession implements SttStreamSession {
   bool _opened = false;
   bool _serverReady = false;
   bool _closing = false;
+  bool _finishing = false;
+  int _sentAudioBytes = 0;
 
   int get chunkBytes => sampleRate * 2 ~/ 10; // 100 ms
 
@@ -90,7 +92,9 @@ class QwenOmniLiveSttStreamSession implements SttStreamSession {
   Future<void> start({Duration timeout = const Duration(seconds: 15)}) async {
     if (_opened) return;
     _closing = false;
+    _finishing = false;
     _serverReady = false;
+    _sentAudioBytes = 0;
     _committed.clear();
     _currentTurn = '';
     _ready = Completer<void>();
@@ -172,6 +176,21 @@ class QwenOmniLiveSttStreamSession implements SttStreamSession {
     if (type == 'error' || json['error'] is Map) {
       final err = json['error'] is Map ? json['error'] as Map : const {};
       final msg = '${err['code'] ?? ''} ${err['message'] ?? ''}'.trim();
+      if (_finishing &&
+          (msg.contains('buffer too small') || msg.contains('have no audio'))) {
+        final d = _doneWait;
+        if (d != null && !d.isCompleted) {
+          d.complete(
+            SttStreamEvent(
+              type: 'done',
+              text: normalizeSttText(_fullText),
+              isFinal: true,
+              speechFinal: true,
+            ),
+          );
+        }
+        return;
+      }
       final detail = msg.isEmpty ? 'Qwen Live error' : msg;
       _emit(SttStreamEvent(type: 'error', error: detail));
       if (!(_ready?.isCompleted ?? true)) {
@@ -276,6 +295,7 @@ class QwenOmniLiveSttStreamSession implements SttStreamSession {
 
   void _sendAudioChunk(WebSocketChannel ch, Uint8List chunk) {
     try {
+      _sentAudioBytes += chunk.length;
       ch.sink.add(
         jsonEncode({
           'type': 'input_audio_buffer.append',
@@ -295,7 +315,21 @@ class QwenOmniLiveSttStreamSession implements SttStreamSession {
     Duration timeout = const Duration(seconds: 4),
   }) async {
     if (!_opened) return null;
+    _finishing = true;
     _flushChunks(force: true);
+    if (_sentAudioBytes < chunkBytes) {
+      final text = normalizeSttText(_fullText);
+      await close();
+      if (text.isEmpty) return null;
+      final ev = SttStreamEvent(
+        type: 'done',
+        text: text,
+        isFinal: true,
+        speechFinal: true,
+      );
+      _emit(ev);
+      return ev;
+    }
     _doneWait = Completer<SttStreamEvent>();
     try {
       _channel?.sink.add(jsonEncode({'type': 'input_audio_buffer.commit'}));
