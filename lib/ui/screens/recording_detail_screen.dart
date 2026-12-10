@@ -458,6 +458,13 @@ class _RecordingDetailScreenState extends State<RecordingDetailScreen> {
                         child: SingleChildScrollView(
                           scrollDirection: Axis.horizontal,
                           child: SegmentedButton<_DetailTab>(
+                            style: const ButtonStyle(
+                              visualDensity: VisualDensity.compact,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              padding: WidgetStatePropertyAll(
+                                EdgeInsets.symmetric(horizontal: 10),
+                              ),
+                            ),
                             segments: [
                               const ButtonSegment(
                                 value: _DetailTab.source,

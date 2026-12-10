@@ -115,34 +115,48 @@ class QwenSttService {
 
     try {
       final uri = Uri.parse('$defaultBaseUrl/chat/completions');
-      final res = await _client
-          .post(
-            uri,
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': 'Bearer $key',
-            },
-            body: jsonEncode({
-              'model': defaultModel,
-              'temperature': 0.1,
-              'messages': [
-                {
-                  'role': 'user',
-                  'content': [
-                    {
-                      'type': 'input_audio',
-                      'input_audio': {
-                        'data': 'data:$mimeType;base64,${base64Encode(bytes)}',
-                        'format': format,
-                      },
-                    },
-                    {'type': 'text', 'text': prompt},
-                  ],
+      final body = jsonEncode({
+        'model': defaultModel,
+        'temperature': 0.1,
+        'messages': [
+          {
+            'role': 'user',
+            'content': [
+              {
+                'type': 'input_audio',
+                'input_audio': {
+                  'data': 'data:$mimeType;base64,${base64Encode(bytes)}',
+                  'format': format,
                 },
-              ],
-            }),
-          )
-          .timeout(const Duration(minutes: 5));
+              },
+              {'type': 'text', 'text': prompt},
+            ],
+          },
+        ],
+      });
+      final headers = {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $key',
+        'Connection': 'close',
+      };
+
+      late final http.Response res;
+      const maxAttempts = 3;
+      for (var attempt = 1; ; attempt++) {
+        try {
+          res = await _client
+              .post(uri, headers: headers, body: body)
+              .timeout(const Duration(minutes: 5));
+          break;
+        } on TimeoutException {
+          if (attempt >= maxAttempts) rethrow;
+        } on SocketException {
+          if (attempt >= maxAttempts) rethrow;
+        } on http.ClientException {
+          if (attempt >= maxAttempts) rethrow;
+        }
+        await Future<void>.delayed(Duration(milliseconds: 600 * attempt));
+      }
 
       if (res.statusCode == 401 || res.statusCode == 403) {
         throw const QwenSttException('credentials');

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:anker_recorder/ai/gemini_live_stt_stream.dart';
 import 'package:anker_recorder/ai/gemini_stt.dart';
@@ -244,5 +245,54 @@ void main() {
     final result = QwenSttService.parseResponse(raw, sourcePath: '/tmp/a.wav');
     expect(result.segments, hasLength(1));
     expect(result.text, contains('说话人 1：开始开会'));
+  });
+
+  test('QwenSttService retries on Connection reset by peer and sets Connection: close', () async {
+    final tempDir = await Directory.systemTemp.createTemp('qwen_retry_test');
+    final wavFile = File('${tempDir.path}/sample.wav');
+    await wavFile.writeAsBytes(List<int>.filled(128, 1));
+    addTearDown(() => tempDir.delete(recursive: true));
+
+    var attempts = 0;
+    final mockClient = MockClient((request) async {
+      attempts++;
+      expect(request.headers['Connection'], 'close');
+      if (attempts < 2) {
+        throw const SocketException('Connection reset by peer');
+      }
+      return http.Response.bytes(
+        utf8.encode(
+          jsonEncode({
+            'choices': [
+              {
+                'message': {
+                  'content': jsonEncode({
+                    'language': 'zh',
+                    'segments': [
+                      {
+                        'speakerId': '1',
+                        'startMs': 0,
+                        'endMs': 1200,
+                        'text': '测试重试成功',
+                        'language': 'zh',
+                      },
+                    ],
+                  }),
+                },
+              },
+            ],
+          }),
+        ),
+        200,
+      );
+    });
+
+    final service = QwenSttService(client: mockClient);
+    final result = await service.transcribePath(
+      wavFile.path,
+      apiKeyValue: 'sk-dashscope-test',
+    );
+    expect(attempts, 2);
+    expect(result.text, contains('测试重试成功'));
   });
 }
