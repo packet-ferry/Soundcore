@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../ai/llm_client.dart';
 import '../../ai/stt_types.dart';
 import '../../ai/moss_stt.dart';
 import '../../ai/apple_speech.dart';
@@ -123,9 +124,121 @@ class SettingsScreen extends StatelessWidget {
                 ],
               ),
             ),
+            const SizedBox(height: 18),
+            const SectionLabel('AI 智能纪要与问答'),
+            _SettingsGroup(
+              key: const ValueKey('settings-llm-group'),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DropdownButtonFormField<LlmProviderKind>(
+                    key: ValueKey('llm-provider-${c.llmProvider.name}'),
+                    initialValue: c.llmProvider,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'AI 模型服务'),
+                    items: [
+                      for (final kind in LlmProviderKind.values)
+                        DropdownMenuItem(
+                          value: kind,
+                          child: Text(kind.label),
+                        ),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) {
+                        c.setLlmSettings(provider: value);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 14),
+                  _ApiKeyField(
+                    key: ValueKey('apikey-llm-${c.llmProvider.name}'),
+                    label: c.llmProvider == LlmProviderKind.gemini
+                        ? 'Gemini API Key'
+                        : 'OpenAI 兼容 API Key',
+                    initialValue: c.llmApiKey ?? '',
+                    onSave: (v) => c.setLlmSettings(apiKey: v),
+                  ),
+                  const SizedBox(height: 12),
+                  _LlmAdvancedFields(controller: c),
+                  const SizedBox(height: 8),
+                  _SettingsSwitch(
+                    title: '自动生成智能纪要',
+                    subtitle: '转写完成后自动提炼结论、话题分段与待办',
+                    value: c.autoGenerateSummary,
+                    onChanged: (v) => c.setLlmSettings(autoSummary: v),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       ),
+    );
+  }
+}
+
+class _LlmAdvancedFields extends StatefulWidget {
+  const _LlmAdvancedFields({required this.controller});
+  final RecorderController controller;
+
+  @override
+  State<_LlmAdvancedFields> createState() => _LlmAdvancedFieldsState();
+}
+
+class _LlmAdvancedFieldsState extends State<_LlmAdvancedFields> {
+  late final _modelCtrl = TextEditingController(
+    text: widget.controller.llmModel,
+  );
+  late final _baseCtrl = TextEditingController(
+    text: widget.controller.llmBaseUrl ?? '',
+  );
+
+  @override
+  void dispose() {
+    _modelCtrl.dispose();
+    _baseCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          controller: _modelCtrl,
+          decoration: const InputDecoration(
+            labelText: '模型名称',
+            hintText: LlmClient.defaultGeminiModel,
+          ),
+          onSubmitted: (v) => widget.controller.setLlmSettings(model: v),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _baseCtrl,
+          decoration: const InputDecoration(
+            labelText: '自定义 Base URL（可选）',
+            hintText: '留空使用官方默认地址',
+          ),
+          onSubmitted: (v) => widget.controller.setLlmSettings(baseUrl: v),
+        ),
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(
+            onPressed: () {
+              widget.controller.setLlmSettings(
+                model: _modelCtrl.text,
+                baseUrl: _baseCtrl.text,
+              );
+              ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(const SnackBar(content: Text('AI 模型配置已保存')));
+            },
+            child: const Text('保存模型配置'),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -14,7 +14,10 @@ import '../../state/export_catalog.dart';
 import '../../state/recorder_controller.dart';
 import '../../theme/app_theme.dart';
 import '../widgets/inline_player.dart';
+import '../widgets/meeting_ai_panels.dart';
 import '../widgets/scan_sheet.dart';
+
+enum _DetailTab { source, translation, summary, qa }
 
 class RecordingDetailScreen extends StatefulWidget {
   const RecordingDetailScreen({super.key, required this.reference});
@@ -26,8 +29,11 @@ class RecordingDetailScreen extends StatefulWidget {
 }
 
 class _RecordingDetailScreenState extends State<RecordingDetailScreen> {
-  bool _showTranslation = false;
+  _DetailTab _activeTab = _DetailTab.source;
   bool _selectionInitialized = false;
+  bool get _showTranslation => _activeTab == _DetailTab.translation;
+  set _showTranslation(bool v) =>
+      _activeTab = v ? _DetailTab.translation : _DetailTab.source;
   String? _selectedRecordingLanguage;
   bool _searchVisible = false;
   String _searchQuery = '';
@@ -440,17 +446,43 @@ class _RecordingDetailScreenState extends State<RecordingDetailScreen> {
                 ),
                 child: Row(
                   children: [
-                    if (hasTranslation)
+                    if (hasTranslation || (!recording.live && source.isNotEmpty))
                       Expanded(
-                        child: SegmentedButton<bool>(
-                          segments: const [
-                            ButtonSegment(value: false, label: Text('原文')),
-                            ButtonSegment(value: true, label: Text('译文')),
-                          ],
-                          selected: {_showTranslation},
-                          showSelectedIcon: false,
-                          onSelectionChanged: (value) =>
-                              setState(() => _showTranslation = value.first),
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: SegmentedButton<_DetailTab>(
+                            segments: [
+                              const ButtonSegment(
+                                value: _DetailTab.source,
+                                label: Text('原文'),
+                              ),
+                              if (hasTranslation)
+                                const ButtonSegment(
+                                  value: _DetailTab.translation,
+                                  label: Text('译文'),
+                                ),
+                              if (!recording.live && source.isNotEmpty) ...[
+                                const ButtonSegment(
+                                  value: _DetailTab.summary,
+                                  label: Text('纪要'),
+                                ),
+                                const ButtonSegment(
+                                  value: _DetailTab.qa,
+                                  label: Text('问答'),
+                                ),
+                              ],
+                            ],
+                            selected: {
+                              if (_activeTab == _DetailTab.translation &&
+                                  !hasTranslation)
+                                _DetailTab.source
+                              else
+                                _activeTab,
+                            },
+                            showSelectedIcon: false,
+                            onSelectionChanged: (value) =>
+                                setState(() => _activeTab = value.first),
+                          ),
                         ),
                       )
                     else
@@ -500,7 +532,7 @@ class _RecordingDetailScreenState extends State<RecordingDetailScreen> {
                         ),
                     ],
                     if (!recording.live &&
-                        !_showTranslation &&
+                        _activeTab == _DetailTab.source &&
                         recording.segments.isNotEmpty)
                       IconButton(
                         tooltip: '搜索关键词',
@@ -543,7 +575,9 @@ class _RecordingDetailScreenState extends State<RecordingDetailScreen> {
               ),
             ),
           ),
-          if (_searchVisible && !_showTranslation && recording.segments.isNotEmpty)
+          if (_searchVisible &&
+              _activeTab == _DetailTab.source &&
+              recording.segments.isNotEmpty)
             Align(
               alignment: Alignment.center,
               child: ConstrainedBox(
@@ -634,7 +668,7 @@ class _RecordingDetailScreenState extends State<RecordingDetailScreen> {
               ),
             ),
           if (!recording.live &&
-              !_showTranslation &&
+              _activeTab == _DetailTab.source &&
               hasTimedSegments &&
               recording.segments.isNotEmpty)
             Align(
@@ -694,8 +728,20 @@ class _RecordingDetailScreenState extends State<RecordingDetailScreen> {
               ),
             ),
           Expanded(
-            child: IndexedStack(
-              index: _showTranslation && hasTranslation ? 1 : 0,
+            child: _activeTab == _DetailTab.summary
+                ? MeetingSummaryPanel(
+                    reference: widget.reference,
+                    recording: recording,
+                    fileReady: fileReady,
+                  )
+                : _activeTab == _DetailTab.qa
+                ? SingleRecordingQaPanel(
+                    reference: widget.reference,
+                    recording: recording,
+                    fileReady: fileReady,
+                  )
+                : IndexedStack(
+                    index: _showTranslation && hasTranslation ? 1 : 0,
               children: [
                 for (final translation in [false, true])
                   RecordingTextReader(

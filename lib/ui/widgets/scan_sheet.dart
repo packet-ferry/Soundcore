@@ -20,7 +20,7 @@ Future<void> showScanDevicesSheet(BuildContext context) {
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    backgroundColor: AppColors.bgElevated,
+    backgroundColor: AppColors.bg,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
     ),
@@ -106,7 +106,7 @@ class _ScanDevicesSheetState extends State<ScanDevicesSheet> {
     final c = context.watch<RecorderController>();
     final scanning = c.phase == AppPhase.scanning;
     final connecting = c.phase == AppPhase.connecting;
-    final height = MediaQuery.sizeOf(context).height * 0.82;
+    final height = MediaQuery.sizeOf(context).height * 0.92;
 
     final showDeviceList = c.devices.isNotEmpty || connecting;
     _maybeAutoConnectBound(c);
@@ -129,23 +129,38 @@ class _ScanDevicesSheetState extends State<ScanDevicesSheet> {
           ),
           if (!_showOnboarding) ...[
             Padding(
-              padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
               child: Row(
                 children: [
-                  const Spacer(),
                   IconButton(
                     tooltip: '关闭',
                     onPressed: () => Navigator.pop(context),
                     icon: const Icon(Icons.close_rounded),
                   ),
+                  Expanded(
+                    child: Text(
+                      connecting ? '步骤 2 / 2 · 安全连接' : '步骤 1 / 2 · 搜索设备',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 48),
                 ],
               ),
             ),
-            const Text(
-              '扫描设备',
+            Text(
+              connecting
+                  ? '正在建立安全连接'
+                  : showDeviceList
+                  ? '发现可用录音设备'
+                  : '正在搜索附近的录音设备',
               textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 20,
+              style: const TextStyle(
+                fontSize: 21,
                 fontWeight: FontWeight.w700,
                 color: AppColors.textPrimary,
               ),

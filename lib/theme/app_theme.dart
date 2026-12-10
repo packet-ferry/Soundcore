@@ -4,23 +4,23 @@ import 'package:flutter/material.dart';
 class AppColors {
   AppColors._();
 
-  static const bg = Color(0xFFF5F6F8);
-  static const bgElevated = Color(0xFFFFFFFF);
+  static const bg = Color(0xFFF8F9FB);
+  static const bgElevated = Color(0xFFF2F4F6);
   static const bgCard = Color(0xFFFFFFFF);
-  static const bgCardHover = Color(0xFFF0F2F5);
-  static const border = Color(0xFFE2E5EB);
-  static const borderFocus = Color(0xFF3D8BFF);
+  static const bgCardHover = Color(0xFFEDEEF0);
+  static const border = Color(0xFFEAECEF);
+  static const borderFocus = Color(0xFF4648D4);
 
-  static const textPrimary = Color(0xFF12141A);
-  static const textSecondary = Color(0xFF5C6578);
-  static const textMuted = Color(0xFF8B93A7);
+  static const textPrimary = Color(0xFF191C1E);
+  static const textSecondary = Color(0xFF464554);
+  static const textMuted = Color(0xFF767586);
 
-  static const accent = Color(0xFF3B7CFF);
-  static const accentSoft = Color(0xFFE8F0FF);
-  static const mint = Color(0xFF12B886);
+  static const accent = Color(0xFF4648D4);
+  static const accentSoft = Color(0xFFEEF2FF);
+  static const mint = Color(0xFF006C49);
   static const amber = Color(0xFFE67700);
-  static const coral = Color(0xFFE03131);
-  static const violet = Color(0xFF7950F2);
+  static const coral = Color(0xFFEF4444);
+  static const violet = Color(0xFF6366F1);
 
   static const gradientTop = Color(0xFFFAFBFC);
   static const gradientBottom = Color(0xFFF0F2F5);

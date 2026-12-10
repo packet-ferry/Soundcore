@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../state/recorder_controller.dart';
 import '../../theme/app_theme.dart';
+import '../widgets/meeting_ai_panels.dart';
 import '../widgets/scan_sheet.dart';
 import '../widgets/widgets.dart';
 import 'files_screen.dart';
@@ -36,6 +37,51 @@ class _HomeScreenState extends State<HomeScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _ConnectionHeader(onScan: () => showScanDevicesSheet(context)),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+            child: InkWell(
+              key: const ValueKey('home-cross-note-qa'),
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => showCrossNoteQaSheet(context),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 11,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.bgCard,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: AppColors.accent.withValues(alpha: 0.25),
+                  ),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(
+                      Icons.auto_awesome_rounded,
+                      size: 18,
+                      color: AppColors.accent,
+                    ),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        '向所有录音提问或搜索关键词…',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      Icons.arrow_forward_ios_rounded,
+                      size: 13,
+                      color: AppColors.textMuted,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
           const Expanded(
             child: FilesBody(
               key: ValueKey('files'),
