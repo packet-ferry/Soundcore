@@ -738,6 +738,7 @@ class RecorderController extends ChangeNotifier {
   String _speechErrorMessage(Object error) {
     if (error is MossException) return error.message;
     if (error is ChinaSttException) return error.message;
+    if (error is GeminiSttException) return error.message;
     final code = error is PlatformException ? error.code : error.toString();
     return switch (code) {
       'unsupported' => '此设备不支持设备端处理，请在设置中选择云端语音服务',

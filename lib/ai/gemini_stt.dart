@@ -140,33 +140,40 @@ class GeminiSttService {
 2. startMs 与 endMs 必须是对应语句在音频中的真实毫秒起止时间。
 3. 保留完整原意并加上自然标点；如果完全无人声，segments 返回空数组 []。''';
 
-      final uri = Uri.parse(
-        '$_base/models/${Uri.encodeComponent(model)}:generateContent',
-      );
-      final res = await _client
-          .post(
-            uri,
-            headers: {
-              'Content-Type': 'application/json',
-              'x-goog-api-key': key,
-            },
-            body: jsonEncode({
-              'contents': [
-                {
-                  'role': 'user',
-                  'parts': [
-                    audioPart,
-                    {'text': prompt},
-                  ],
-                },
-              ],
-              'generationConfig': {
-                'temperature': 0.1,
-                'responseMimeType': 'application/json',
+      Future<http.Response> sendGenerate(String targetModel) {
+        final uri = Uri.parse(
+          '$_base/models/${Uri.encodeComponent(targetModel)}:generateContent',
+        );
+        return _client
+            .post(
+              uri,
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': key,
               },
-            }),
-          )
-          .timeout(const Duration(minutes: 5));
+              body: jsonEncode({
+                'contents': [
+                  {
+                    'role': 'user',
+                    'parts': [
+                      audioPart,
+                      {'text': prompt},
+                    ],
+                  },
+                ],
+                'generationConfig': {
+                  'temperature': 0.1,
+                  'responseMimeType': 'application/json',
+                },
+              }),
+            )
+            .timeout(const Duration(minutes: 5));
+      }
+
+      var res = await sendGenerate(model);
+      if (res.statusCode == 404 && model != 'gemini-2.5-flash') {
+        res = await sendGenerate('gemini-2.5-flash');
+      }
 
       if (res.statusCode == 401 || res.statusCode == 403) {
         throw const GeminiSttException('credentials');
@@ -175,7 +182,19 @@ class GeminiSttService {
         throw const GeminiSttException('rate_limit');
       }
       if (res.statusCode < 200 || res.statusCode >= 300) {
-        throw GeminiSttException('response', detail: 'HTTP ${res.statusCode}');
+        String? apiMsg;
+        try {
+          final errJson = jsonDecode(utf8.decode(res.bodyBytes));
+          if (errJson is Map && errJson['error'] is Map) {
+            apiMsg = errJson['error']['message']?.toString();
+          }
+        } catch (_) {}
+        throw GeminiSttException(
+          'response',
+          detail: apiMsg != null && apiMsg.isNotEmpty
+              ? 'HTTP ${res.statusCode}: $apiMsg'
+              : 'HTTP ${res.statusCode}',
+        );
       }
 
       onProgress?.call(const SttFileProgress(SttFileStage.fetching));

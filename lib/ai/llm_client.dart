@@ -132,9 +132,6 @@ class LlmClient {
               ? customBase.substring(0, customBase.length - 1)
               : customBase)
         : 'https://generativelanguage.googleapis.com/v1beta';
-    final uri = Uri.parse(
-      '$root/models/${Uri.encodeComponent(model)}:generateContent',
-    );
     final body = <String, dynamic>{
       'systemInstruction': {
         'parts': [
@@ -154,16 +151,26 @@ class LlmClient {
         if (jsonMode) 'responseMimeType': 'application/json',
       },
     };
-    final res = await _client
-        .post(
-          uri,
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': apiKey,
-          },
-          body: jsonEncode(body),
-        )
-        .timeout(timeout);
+    Future<http.Response> sendGemini(String targetModel) {
+      final uri = Uri.parse(
+        '$root/models/${Uri.encodeComponent(targetModel)}:generateContent',
+      );
+      return _client
+          .post(
+            uri,
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': apiKey,
+            },
+            body: jsonEncode(body),
+          )
+          .timeout(timeout);
+    }
+
+    var res = await sendGemini(model);
+    if (res.statusCode == 404 && model != 'gemini-2.5-flash') {
+      res = await sendGemini('gemini-2.5-flash');
+    }
     _checkHttp(res.statusCode, res.body);
     final decoded = jsonDecode(utf8.decode(res.bodyBytes));
     final candidates = decoded is Map ? decoded['candidates'] : null;
