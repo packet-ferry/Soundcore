@@ -246,16 +246,10 @@ class _ActiveRecordingBar extends StatelessWidget {
                 ),
                 label: Align(
                   alignment: Alignment.centerLeft,
-                  child: Text(c.recording ? '录音中 · 打开' : '录音已暂停 · 打开'),
+                  child: Text(c.recording ? '硬件录音中 · 打开' : '硬件录音已暂停 · 打开'),
                 ),
               ),
             ),
-            if (c.recording)
-              IconButton(
-                tooltip: '暂停录音',
-                onPressed: c.phase == AppPhase.busy ? null : c.pauseRecord,
-                icon: const Icon(Icons.pause_rounded),
-              ),
           ],
         ),
       ),

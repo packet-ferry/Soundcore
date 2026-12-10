@@ -258,17 +258,11 @@ class _CenterControls extends StatelessWidget {
                 Expanded(
                   child: Text(
                     current && c.recording ? '交流 · Soniox' : '已暂停',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                ),
-                IconButton.filledTonal(
-                  key: const ValueKey('communication-pause'),
-                  tooltip: '暂停录音',
-
-                  onPressed: current && c.recording && c.phase != AppPhase.busy
-                      ? c.pauseRecord
-                      : null,
-                  icon: const Icon(Icons.pause_rounded, size: 20),
                 ),
               ],
             ),

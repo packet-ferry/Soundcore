@@ -127,38 +127,70 @@ class DeviceScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 18),
-            const SectionLabel('录音'),
+            const SectionLabel('录音状态'),
             _DeviceSection(
               key: const ValueKey('device-recording-section'),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Row(
                     children: [
-                      Expanded(
-                        child: AccentButton(
-                          label: c.recording ? '录音中…' : '开始',
-                          icon: Icons.mic_rounded,
-                          color: AppColors.coral,
-                          onPressed: c.recording || c.blocksRecordingControl
-                              ? null
-                              : c.startRecord,
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: (c.recording
+                                  ? AppColors.coral
+                                  : c.isLiveSession
+                                  ? AppColors.amber
+                                  : AppColors.bgElevated)
+                              .withValues(alpha: c.recording || c.isLiveSession ? 0.14 : 1),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(
+                          c.recording
+                              ? Icons.mic_rounded
+                              : c.isLiveSession
+                              ? Icons.pause_circle_outline_rounded
+                              : Icons.mic_none_rounded,
+                          color: c.recording
+                              ? AppColors.coral
+                              : c.isLiveSession
+                              ? AppColors.amber
+                              : AppColors.textMuted,
                         ),
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 12),
                       Expanded(
-                        child: AccentButton(
-                          label: '暂停',
-                          icon: Icons.pause_rounded,
-                          filled: false,
-                          color: AppColors.amber,
-                          onPressed: !c.recording || c.phase == AppPhase.busy
-                              ? null
-                              : c.pauseRecord,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              c.recording
+                                  ? '硬件正在录音'
+                                  : c.isLiveSession
+                                  ? '硬件录音已暂停'
+                                  : '未在录音',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 15,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            const Text(
+                              '请通过录音豆机身物理按键开始、暂停或结束录音',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   AccentButton(
                     label: '同步设备时钟',
                     icon: Icons.schedule_rounded,

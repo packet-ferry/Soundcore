@@ -268,6 +268,7 @@ void main() {
       ..notifyListeners();
     await tester.pump();
     expect(find.text('双向交流'), findsOneWidget);
-    expect(find.byKey(const ValueKey('communication-pause')), findsOneWidget);
+    expect(find.text('已暂停'), findsOneWidget);
+    expect(find.byKey(const ValueKey('communication-pause')), findsNothing);
   });
 }

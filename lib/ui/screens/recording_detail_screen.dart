@@ -1243,19 +1243,32 @@ class _LiveControls extends StatelessWidget {
   final RecordingViewData recording;
   @override
   Widget build(BuildContext context) {
-    final c = context.watch<RecorderController>();
     return Material(
       color: AppColors.bgCard,
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
           child: Row(
             children: [
+              Icon(
+                recording.live
+                    ? (recording.paused
+                          ? Icons.pause_circle_outline_rounded
+                          : Icons.mic_rounded)
+                    : Icons.save_outlined,
+                size: 18,
+                color: recording.live && !recording.paused
+                    ? AppColors.coral
+                    : AppColors.textSecondary,
+              ),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   recording.live
-                      ? (recording.paused ? '已暂停' : '录音中')
+                      ? (recording.paused
+                            ? '硬件已暂停 · 请使用设备按键继续或结束'
+                            : '硬件录音中 · 请使用设备按键控制')
                       : '正在保存录音',
                   style: const TextStyle(color: AppColors.textSecondary),
                 ),
@@ -1279,13 +1292,6 @@ class _LiveControls extends StatelessWidget {
                       ],
                     ),
                   ),
-                ),
-              if (recording.live && c.recording)
-                FilledButton.icon(
-                  key: const ValueKey('pause-recording'),
-                  onPressed: c.phase == AppPhase.busy ? null : c.pauseRecord,
-                  icon: const Icon(Icons.pause_rounded),
-                  label: const Text('暂停'),
                 ),
             ],
           ),

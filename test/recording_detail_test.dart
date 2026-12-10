@@ -269,7 +269,7 @@ void main() {
         find.byType(RecordingDetailScreen, skipOffstage: false),
         findsOneWidget,
       );
-      await tester.tap(find.byKey(const ValueKey('pause-recording')));
+      c.pauseRecord();
       await tester.pumpAndSettle();
       expect(c.recording, isFalse);
       expect(find.byType(RecordingDetailScreen), findsOneWidget);
@@ -369,7 +369,8 @@ void main() {
     );
     addTearDown(c.dispose);
     await pump(tester, c, const RecordingDetailScreen(reference: reference));
-    expect(find.byKey(const ValueKey('pause-recording')), findsOneWidget);
+    expect(find.text('硬件录音中 · 请使用设备按键控制'), findsOneWidget);
+    expect(find.byKey(const ValueKey('pause-recording')), findsNothing);
   });
 
   testWidgets(
