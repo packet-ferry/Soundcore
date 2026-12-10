@@ -60,7 +60,7 @@ class _RecordingDetailScreenState extends State<RecordingDetailScreen> {
     try {
       final paths = await context
           .read<RecorderController>()
-          .prepareLocalSharePaths([path]);
+          .prepareLocalSharePaths([path], includeTranscript: false);
       if (paths.isEmpty) throw StateError('录音文件不存在');
       if (!mounted) return;
       final box = context.findRenderObject() as RenderBox?;
@@ -87,9 +87,11 @@ class _RecordingDetailScreenState extends State<RecordingDetailScreen> {
         canCreateDirectories: true,
       );
       if (destination == null || !mounted) return;
-      final result = await context.read<RecorderController>().saveLocalCopies([
-        recording.path!,
-      ], destination);
+      final result = await context.read<RecorderController>().saveLocalCopies(
+        [recording.path!],
+        destination,
+        includeTranscript: false,
+      );
       _notice(
         result.failed.isEmpty
             ? '已保存录音${result.transcripts > 0 ? '和转写文本' : ''}'

@@ -3728,8 +3728,9 @@ class RecorderController extends ChangeNotifier {
   /// Copy local recordings and their transcripts to a user-selected folder.
   Future<({int audios, int transcripts, List<String> failed})> saveLocalCopies(
     Iterable<String> paths,
-    String destinationPath,
-  ) async {
+    String destinationPath, {
+    bool includeTranscript = true,
+  }) async {
     final destination = Directory(destinationPath);
     var audios = 0;
     var transcripts = 0;
@@ -3755,7 +3756,9 @@ class RecorderController extends ChangeNotifier {
         }
         audios++;
 
-        final transcript = transcriptForPath(path)?.trim();
+        final transcript = includeTranscript
+            ? transcriptForPath(path)?.trim()
+            : null;
         if (transcript != null && transcript.isNotEmpty) {
           final stem = name.replaceFirst(
             RegExp(r'\.(?:wav|opus(?:\.bin)?)$'),
@@ -3783,7 +3786,10 @@ class RecorderController extends ChangeNotifier {
 
   /// Materialize the selected recordings and transcript sidecars for the
   /// platform share sheet (AirDrop, Save to Files, and other apps on iOS).
-  Future<List<String>> prepareLocalSharePaths(Iterable<String> paths) async {
+  Future<List<String>> prepareLocalSharePaths(
+    Iterable<String> paths, {
+    bool includeTranscript = true,
+  }) async {
     final result = <String>[];
     final sidecarDir = Directory(
       p.join(Directory.systemTemp.path, 'AnkerRecorder', 'share'),
@@ -3796,7 +3802,9 @@ class RecorderController extends ChangeNotifier {
       if (!await audio.exists()) continue;
       result.add(path);
 
-      final transcript = transcriptForPath(path)?.trim();
+      final transcript = includeTranscript
+          ? transcriptForPath(path)?.trim()
+          : null;
       if (transcript == null || transcript.isEmpty) continue;
       final name = p.basename(path);
       final stem = name.replaceFirst(RegExp(r'\.(?:wav|opus(?:\.bin)?)$'), '');
