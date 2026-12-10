@@ -13,6 +13,7 @@ import '../../ai/stt_types.dart';
 import '../../state/export_catalog.dart';
 import '../../state/recorder_controller.dart';
 import '../../theme/app_theme.dart';
+import '../widgets/export_sheet.dart';
 import '../widgets/inline_player.dart';
 import '../widgets/meeting_ai_panels.dart';
 import '../widgets/scan_sheet.dart';
@@ -385,7 +386,13 @@ class _RecordingDetailScreenState extends State<RecordingDetailScreen> {
         actions: [
           IconButton(
             tooltip: '分享录音',
-            onPressed: fileReady ? () => _share(recording) : null,
+            onPressed: fileReady
+                ? () => showMultiFormatExportSheet(
+                    context,
+                    reference: widget.reference,
+                    recording: recording,
+                  )
+                : null,
             icon: const Icon(Icons.ios_share_rounded),
           ),
           PopupMenuButton<String>(

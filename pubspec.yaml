@@ -48,6 +48,8 @@ dependencies:
   share_plus: ^13.2.0
   url_launcher: ^6.3.1
   crypto: ^3.0.8
+  pdf: ^3.13.1
+  archive: ^4.7.1
 
 dev_dependencies:
   flutter_test:
