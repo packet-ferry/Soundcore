@@ -1375,7 +1375,34 @@ class RecorderController extends ChangeNotifier {
       });
       _sttStream = session;
       _sttStreamSub = subscription;
-      await session.start();
+      try {
+        await session.start();
+      } catch (firstError) {
+        if (config.provider == SttProvider.gemini &&
+            revision == _sttLifecycleRevision) {
+          debugPrint(
+            '[STT] gemini primary live model failed ($firstError), falling back to ${GeminiLiveSttStreamSession.fallbackModel}',
+          );
+          await subscription.cancel();
+          await session.close();
+          await session.dispose();
+          session = GeminiLiveSttStreamSession(
+            apiKey: config.geminiKey!,
+            sampleRate: 16000,
+            model: GeminiLiveSttStreamSession.fallbackModel,
+          );
+          subscription = session.events.listen((event) {
+            if (revision == _sttLifecycleRevision) {
+              _onSttStreamEvent(event);
+            }
+          });
+          _sttStream = session;
+          _sttStreamSub = subscription;
+          await session.start();
+        } else {
+          rethrow;
+        }
+      }
       if (revision != _sttLifecycleRevision) return false;
       streamingSttActive = true;
       _preferStreamStt = true;
@@ -1398,6 +1425,8 @@ class RecorderController extends ChangeNotifier {
       _pendingPcm.clear();
       transcriptError = config.provider == SttProvider.apple
           ? _speechErrorMessage(e)
+          : config.provider == SttProvider.gemini
+          ? '实时转写失败（$e），可在录音保存后重试'
           : '实时转写失败，可在录音保存后重试';
       _snapshotLiveText();
       if (identical(_sttStream, session)) _sttStream = null;
@@ -1544,6 +1573,8 @@ class RecorderController extends ChangeNotifier {
             ? _speechErrorMessage(
                 PlatformException(code: e.error ?? 'processing_failed'),
               )
+            : (e.error != null && e.error!.isNotEmpty)
+            ? '实时转写中断（${e.error}），可在录音保存后重试'
             : '实时转写中断，可在录音保存后重试';
         streamingSttActive = false;
         _preferStreamStt = false;

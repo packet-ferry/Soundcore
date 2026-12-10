@@ -105,7 +105,7 @@ void main() {
       jsonMode: true,
     );
 
-    expect(capturedUri.toString(), contains('gemini-4-hydrogen:generateContent'));
+    expect(capturedUri.toString(), contains('gemini-3.5-flash-lite:generateContent'));
     expect(capturedHeaders['x-goog-api-key'], 'test-gemini-key');
     expect(
       (capturedBody['generationConfig'] as Map)['responseMimeType'],
@@ -193,7 +193,7 @@ void main() {
   test('GeminiLiveSttStreamSession builds valid BidiGenerateContent setup payload', () {
     final session = GeminiLiveSttStreamSession(apiKey: 'AIzaTest');
     final setup = session.setupPayloadForTesting['setup'] as Map<String, dynamic>;
-    expect(setup['model'], 'models/gemini-3.8-live');
+    expect(setup['model'], 'models/gemini-3.5-transcribe-live');
     expect(setup['inputAudioTranscription'], isA<Map>());
     expect(
       (setup['generationConfig'] as Map)['responseModalities'],

@@ -41,7 +41,7 @@ class LlmException implements Exception {
 class LlmClient {
   LlmClient({http.Client? client}) : _client = client ?? http.Client();
 
-  static const defaultGeminiModel = 'gemini-4-hydrogen';
+  static const defaultGeminiModel = 'gemini-3.5-flash-lite';
   static const defaultOpenAiBaseUrl = 'https://api.openai.com/v1';
   static const defaultOpenAiModel = 'gpt-4o-mini';
 
@@ -168,8 +168,8 @@ class LlmClient {
     }
 
     var res = await sendGemini(model);
-    if (res.statusCode == 404 && model != 'gemini-2.5-flash') {
-      res = await sendGemini('gemini-2.5-flash');
+    if (res.statusCode == 404 && model != defaultGeminiModel) {
+      res = await sendGemini(defaultGeminiModel);
     }
     _checkHttp(res.statusCode, res.body);
     final decoded = jsonDecode(utf8.decode(res.bodyBytes));

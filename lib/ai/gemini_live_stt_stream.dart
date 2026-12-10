@@ -25,7 +25,8 @@ class GeminiLiveSttStreamSession implements SttStreamSession {
     LiveWebSocketConnector? connector,
   }) : _connector = connector ?? ((uri) => IOWebSocketChannel.connect(uri));
 
-  static const defaultModel = 'gemini-3.8-live';
+  static const defaultModel = 'gemini-3.5-transcribe-live';
+  static const fallbackModel = 'gemini-3.8-live';
 
   final String apiKey;
   final int sampleRate;
@@ -172,6 +173,16 @@ class GeminiLiveSttStreamSession implements SttStreamSession {
       return;
     }
 
+    if (json['error'] is Map) {
+      final err = json['error'] as Map;
+      final msg = '${err['code'] ?? ''} ${err['message'] ?? ''}'.trim();
+      _emit(SttStreamEvent(type: 'error', error: msg.isEmpty ? 'Gemini Live error' : msg));
+      if (!(_ready?.isCompleted ?? true)) {
+        _ready!.completeError(StateError(msg));
+      }
+      return;
+    }
+
     if (json.containsKey('setupComplete')) {
       _serverReady = true;
       if (!(_ready?.isCompleted ?? true)) _ready!.complete();
@@ -181,6 +192,25 @@ class GeminiLiveSttStreamSession implements SttStreamSession {
 
     final serverContent = json['serverContent'];
     if (serverContent is! Map) return;
+
+    final interimTx = serverContent['interimInputTranscription'];
+    if (interimTx is Map) {
+      final interimText = '${interimTx['text'] ?? ''}'.trim();
+      if (interimText.isNotEmpty) {
+        _currentTurn = interimText;
+        final rendered = normalizeSttText(_fullText);
+        if (rendered.isNotEmpty) {
+          _emit(
+            SttStreamEvent(
+              type: 'partial',
+              text: rendered,
+              isFinal: false,
+              speechFinal: false,
+            ),
+          );
+        }
+      }
+    }
 
     final inputTx = serverContent['inputTranscription'];
     if (inputTx is Map) {

@@ -171,8 +171,8 @@ class GeminiSttService {
       }
 
       var res = await sendGenerate(model);
-      if (res.statusCode == 404 && model != 'gemini-2.5-flash') {
-        res = await sendGenerate('gemini-2.5-flash');
+      if (res.statusCode == 404 && model != LlmClient.defaultGeminiModel) {
+        res = await sendGenerate(LlmClient.defaultGeminiModel);
       }
 
       if (res.statusCode == 401 || res.statusCode == 403) {
